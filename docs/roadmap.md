@@ -172,7 +172,8 @@ actionable alerts with traceable evidence.
 Required completion outcomes:
 
 - [Single-host Terraform and bootstrap](aws-single-host.md) prepared and tested
-  with a mock AWS provider; live plan and runtime verification remain
+  with a mock AWS provider; the [live plan review](aws-plan-review.md) now records
+  11 creates, no updates/deletes; billing, approval and cloud verification remain
 - [Local Ubuntu AMD64 bootstrap probe](linux-bootstrap-verification.md) passed
   real package installation, offline systemd unit checks and Spark/Iceberg
   compatibility; active services and host lifecycle remain unverified
@@ -186,6 +187,8 @@ Required completion outcomes:
   across process/container restart and reboot
 - bounded real API-to-Iceberg runs, restart/replay evidence, and repeatable deployment
 - basic operational reports and data-quality alerts, reusing existing audits
+- [Local demo rehearsal](demo-rehearsal.md) reproduced the pinned comparison and
+  verified lineage, stale cards and visible gaps without modifying the warehouse
 - explicit cost approval, aggregate runtime/storage limits, teardown verification,
   and a runbook with known limitations
 

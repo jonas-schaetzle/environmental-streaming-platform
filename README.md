@@ -32,6 +32,9 @@ worked cases covering late data, corrections and data-quality diagnosis.
    and product jobs against the single-host candidate. The
    [Linux restart check](docs/linux-restart-verification.md) verifies retained data
    and checkpoints with no new input and with a pending weather replay.
+   The [local demo rehearsal](docs/demo-rehearsal.md) gives the checked presentation
+   sequence; the [live plan review](docs/aws-plan-review.md) records the proposed
+   AWS resources and the remaining billing/approval gate.
 
 ## Project Documentation
 
