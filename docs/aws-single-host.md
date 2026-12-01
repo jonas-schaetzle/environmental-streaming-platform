@@ -34,6 +34,10 @@ The [Linux process-restart check](linux-restart-verification.md) verifies the
 retained real-data state and checkpoint continuation after broker restarts.
 EC2 service activation, permissions and host reboot remain separate checks.
 
+The [live plan review and dated cost proposal](aws-plan-review.md) records the
+December 1 plan: 11 creates, no updates/deletes and no provisioning. Billing
+confirmation and explicit cost approval remain open.
+
 ## Review Inputs And The Live Plan
 
 Keep the approved input values in an ignored `data/terraform/demo.tfvars` file.
@@ -92,7 +96,8 @@ When the result view is running on the host, open an SSH tunnel using the
 current EC2 address in `demo_ipv4`.
 
 ```bash
-ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 "ubuntu@$demo_ipv4"
+ssh -i data/aws/ssh/environmental-demo-ed25519 \
+  -N -L 127.0.0.1:8765:127.0.0.1:8765 "ubuntu@$demo_ipv4"
 ```
 
 The root volume survives stop/start and reboot. After stop/start, read the new
