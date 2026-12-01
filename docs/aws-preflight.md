@@ -4,6 +4,12 @@ Prepared on 2026-11-03. Preparation does not authorize deployment.
 See the [delivery plan](delivery-plan.md) for the deadline, scope and the
 EUR 20 total gross constraint.
 
+The [December 1 live plan and cost proposal](aws-plan-review.md) supersedes the
+initial public price assumptions below for the current candidate. The project
+profile is confirmed; billing/credit/tax evidence and provisioning approval
+remain incomplete. A local project SSH key was created only after the
+maintainer's explicit authorization; no AWS key import or resource creation ran.
+
 ## Boundary
 
 Use existing authentication and only free control-plane reads. Do not create or
