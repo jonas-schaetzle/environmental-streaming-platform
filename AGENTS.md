@@ -45,8 +45,14 @@
   table-health and backfill validation.
 - `src/environmental_streaming/lakehouse/maintenance.py` owns Iceberg data-file
   compaction and explicit snapshot-expiration workflows.
+- `src/environmental_streaming/products/data_quality_alerts.py` owns the bounded
+  read-only alert report and its freshness, coverage and quarantine evidence.
 - `src/environmental_streaming/products/air_quality_insights.py` owns read-only
   location freshness and latest-trend product generation from Iceberg.
+- `src/environmental_streaming/products/hourly_environmental_insights.py` owns the
+  bounded hourly air-quality/weather report, snapshot-pinned reads, UTC alignment,
+  station-level coverage and reproducible report inputs.
+- `web/` owns the static result view of the existing product JSON reports.
 - `src/environmental_streaming/diagnostics/kafka_consumer.py` is a diagnostic reader
   and must not commit consumer offsets.
 - `src/environmental_streaming/runtime/spark.py` owns local Spark session and Java
@@ -56,6 +62,8 @@
 - Treat idempotency, replay behavior, checkpoints, and late data as explicit design
   concerns whenever ingestion or processing state changes.
 - Prefer structured Spark APIs and the existing canonical model over ad hoc parsing.
+- `infra/aws/` owns the single-machine AWS Terraform configuration and
+  first-boot setup.
 
 ## Data And Secrets
 

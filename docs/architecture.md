@@ -7,9 +7,10 @@ restartable, auditable analytical data products. The current production path use
 OpenAQ as its source, Kafka as the event backbone, Spark Structured Streaming for
 validation and event-time processing, and Apache Iceberg for analytical storage.
 
-The platform is local-first today, but its state, contracts, and operational
-boundaries are designed to remain explicit when the system moves to managed
-infrastructure.
+The platform is local-first today. The planned AWS target is one machine running
+the existing Kafka, local-mode Spark and Iceberg stack for bounded integration
+and demonstration sessions. State, contracts and operational boundaries remain
+explicit; managed Kafka/Spark and high availability are outside the delivery scope.
 
 ## Current Data Flow
 
@@ -55,6 +56,15 @@ clients, transport adapters, domain transformations, and storage operations stay
 separate so that a new source does not silently change the canonical contract or
 the behavior of an existing sink.
 
+### Local Python Workers
+
+The local Spark factory defaults `PYSPARK_PYTHON` to the running interpreter's
+absolute path. Calling `.venv/bin/python` directly therefore also selects that
+environment for Python workers, without requiring shell activation or a system
+`python3` alias. An explicitly supplied `PYSPARK_PYTHON` remains authoritative.
+This runtime selection changes no event schema, Iceberg identity or checkpoint;
+no migration or state reset is required.
+
 ## Event Contract
 
 The canonical Kafka payload contains the following fields:
@@ -94,6 +104,10 @@ catalog is named `local`, and its warehouse is stored under `data/warehouse`.
 ## Time And State Semantics
 
 - OpenAQ observations are keyed in Kafka by sensor ID.
+- The Compose broker explicitly writes records and KRaft metadata to
+  `/var/lib/kafka/data`, bind-mounted from ignored `data/kafka/`. Its API is
+  published only on loopback and has a readiness health check. Existing-container
+  migration and restart limits are documented in [Local Kafka](local-kafka.md).
 - Producer state records the latest published timestamp per sensor and suppresses
   unchanged API results across producer restarts.
 - Spark starts from Kafka's earliest offsets only when no checkpoint exists.
@@ -133,11 +147,38 @@ Operational tools have deliberately narrow permissions:
   reports current values, finalized hourly statistics, and data freshness without
   modifying lake state.
 
+### Report Timestamp Boundary
+
+Spark timestamp values are absolute instants, but collecting a `TimestampType`
+directly into Python produces a naive datetime in the Python host timezone.
+The report boundary transfers these values as epoch microseconds using Spark's
+[unix_micros](https://spark.apache.org/docs/4.1.1/api/python/reference/pyspark.sql/api/pyspark.sql.functions.unix_micros.html).
+`runtime/timestamps.py` converts them into timezone-aware UTC datetimes without
+floating-point rounding or a process-wide timezone change. This covers audit
+maxima and snapshot times, maintenance snapshot-age checks, measurement freshness
+and hourly labels in air-quality insights. It does not change streaming transforms.
+
+Audit timestamp fields now end in `Z`; their previous host-local strings had no
+offset. Air-quality and maintenance JSON field names/shapes are preserved, with
+corrected UTC times, ages and recommendations on non-UTC hosts. Regenerate old
+reports from the trusted tables; appending `Z` to an old local-time string is not
+a migration. Stored events, table schemas/identities and processing state remain
+compatible. No replay, data migration or checkpoint reset is needed. Pure report
+builders retain their existing convention that caller-supplied naive datetimes
+mean UTC; collected Spark values now arrive with an explicit UTC timezone.
+
+Verification on 2026-11-04 produced identical audit, air-quality and report-only
+maintenance JSON from the existing five Iceberg tables under UTC, Europe/Berlin
+and America/New_York, using one fixed evaluation time. Hashes of all 348 captured
+warehouse, producer-state and checkpoint files stayed unchanged. Local evidence is
+under ignored `data/verification/utc_reports_20261104/`. Regression tests cover the
+repeated DST hour, microseconds, nulls, freshness cutoffs and snapshot-age cutoffs.
+
 Secrets belong in environment variables or the ignored `.env` file. Producer
 state, Spark checkpoints, Iceberg data, and downloaded measurements belong under
 `data/` and remain untracked.
 
-## Planned Weather Ingestion
+## Weather Ingestion
 
 The weather event model, location configuration, Open-Meteo HTTP client, and
 canonical event conversion are implemented and tested. The client supports
@@ -179,12 +220,21 @@ labels, non-numeric or non-finite coordinates, and coordinates outside WGS84
 latitude/longitude bounds. It trims surrounding whitespace from weather IDs and
 city labels before checking uniqueness. It validates mapping structure; it does
 not call OpenAQ to verify station existence or require every configured station
-to have weather coverage. A repository test checks that the curated files agree.
+to have weather coverage. A repository test checks that every actively polled
+station is mapped once and that additional historical IDs are explicitly retained.
 
 Weather IDs identify fixed reference coordinates over time. Editing a city's
 reference point requires a new weather ID and an explicit mapping update,
 regardless of processing state. Station mappings are static for now; changes
 after ingestion starts require a documented historical join policy.
+
+The [curated source policy](data-sources.md#active-selection-and-historical-mapping)
+records the 2026-11-04 Hamburg change: active polling uses Sternschanze (3015),
+while retired Hafen (3071) remains mapped to the same unchanged `hamburg` weather
+reference. Their air-quality IDs, histories and Kafka lineage remain distinct.
+The mapping is additive for fixed city context; it does not splice station series
+or relabel old rows. Current insights use only the active station configuration.
+No event schema, Iceberg identity, checkpoint or producer-state reset is involved.
 
 Request hourly data in UTC with explicit Celsius, metres-per-second, and millimetre
 settings. Initially publish only hours at or before the current UTC hour. Future
@@ -484,8 +534,10 @@ quarantine progress alone does not preserve them.
 Use `measured_at_utc` for event-time alignment and `fetched_at_utc` for ingestion
 lineage. The initial weather sinks have no aggregation watermark and accept old
 valid rows and newer responses for old hours. The existing two-hour OpenAQ
-watermark remains specific to air-quality aggregation. Later joins must explicitly
-define how weather corrections update already-produced analytical results.
+watermark remains specific to air-quality aggregation. The hourly product refresh
+uses the latest accepted weather snapshot; earlier report artifacts stay fixed
+and can be reproduced from their retained input snapshots. Future persisted
+derived tables must define their own correction/update policy.
 
 Join through the configured location mapping and UTC time, accounting for each
 parameter's time meaning. For example, precipitation labelled `11:00Z` describes
@@ -498,3 +550,70 @@ OpenAQ contract or state. Contract and identity changes after the first weather
 deployment require an explicit compatibility and migration decision. A second
 stream processor such as Flink remains conditional on a concrete low-latency use
 case that justifies another runtime and state model.
+
+## Data-Quality Alert Report
+
+The [data-quality alert product](data-quality-alerts.md) combines existing
+freshness and hourly coverage reports with Kafka-timestamp-bounded counts in
+both Iceberg quarantine tables. Each alert includes the triggering evidence.
+The bounded read creates no sink or checkpoint.
+
+## Joint Hourly Environmental Product
+
+`products/hourly_environmental_insights.py` builds a bounded, read-only comparison
+from `hourly_measurement_aggregates` and `canonical_weather_observations`. It pins
+each table's `main` snapshot independently, then uses structured Spark joins onto
+an explicit active-station/UTC-hour grid. It creates no new sink, checkpoint or
+streaming state and changes no source schema, merge identity or watermark.
+
+Air quality uses existing finalized hourly statistics for one selected parameter
+and canonical mass unit. Weather point values join at window start; precipitation
+joins its preceding-hour total at window end. Every requested station/hour remains
+in the result, with nulls and explicit availability statuses when either source
+is missing. Missing finalized aggregates can also mean the streaming watermark is
+still waiting; the report does not infer that source observations never existed.
+
+The version-1 JSON includes station identities, coverage, weather receipt and Kafka
+lineage, attribution and both snapshot IDs. It can refresh accepted weather
+corrections without changing old artifacts; optional snapshot IDs reproduce a prior
+read while retention permits. It does not create an atomic snapshot across both
+source tables. All nested timestamps cross the Spark/Python boundary as epoch
+microseconds and are serialized explicitly in UTC.
+
+See [Hourly Environmental Insights](hourly-environmental-insights.md) for CLI
+commands, temporal semantics, correction behavior, limits and verification.
+
+The [environmental result view](environmental-result-view.md) presents the joint
+hourly JSON and separate latest-measurement JSON using static browser assets in
+`web/`. A loopback HTTP server serves a dedicated output directory. Browser
+interaction reads the published reports, leaving Spark refreshes as bounded
+operator commands.
+
+## Planned Single-Machine AWS Target
+
+The [delivery plan](delivery-plan.md) records the 2026-12-11 deadline, approximately
+six maintainer hours per week, and EUR 20 total additional gross project budget.
+The [single-host Terraform configuration](aws-single-host.md) defines the
+Frankfurt EC2 host, network and first-boot package setup. The cloud runtime
+still needs integration verification. The
+[free AWS preflight](aws-preflight.md) records the initial checks and approval gate;
+no chargeable provisioning is authorized by the architecture description.
+
+The proposed deployment keeps Kafka, bounded sequential Spark queries and the
+Hadoop Iceberg catalog on one Linux EC2 host. Local development/data collection
+continue between cloud sessions. Existing availableNow processing remains bounded;
+a scheduled product refresh must show its last update and data freshness.
+
+Kafka log data, producer state, each independent checkpoint and the warehouse need
+durable paths across container restart and host reboot. The Compose broker now has
+an explicit persistent data mount and loopback binding. Existing brokers require
+the documented data-preserving migration before recreation. Access the local result
+view on the host through an SSH tunnel. Resource recreation and recovery of retained
+state are distinct acceptance checks. Termination and storage deletion need an
+explicit evidence-retention and cleanup decision.
+
+The bounded joint product above can run on the same host after the streaming jobs.
+Scheduling, starting the loopback view server and runtime sizing remain deployment
+work. Regenerating the report picks up accepted source snapshots without introducing
+another stateful stream join. Cloud provisioning still requires a concrete cost
+calculation and explicit approval.

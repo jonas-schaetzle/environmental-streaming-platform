@@ -2,33 +2,74 @@
 
 [![CI](https://github.com/jonas-schaetzle/environmental-streaming-platform/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jonas-schaetzle/environmental-streaming-platform/actions/workflows/ci.yml)
 
-Production-oriented streaming data platform for real environmental measurements.
-The current implementation continuously ingests OpenAQ data, publishes canonical
-measurement events to Kafka, processes them with Spark Structured Streaming, and
-stores canonical, quarantined, and hourly aggregate data in Apache Iceberg.
+Environmental data platform that combines OpenAQ station observations with
+Open-Meteo model weather for Munich, Stuttgart, and Hamburg. It processes both
+feeds through Kafka and Spark Structured Streaming into Apache Iceberg, then
+publishes hourly comparisons and data-quality alerts.
+
+## Portfolio Walkthrough
+
+Use the [technical interview walkthrough](docs/interview-walkthrough.md) for three
+worked cases covering late data, corrections and data-quality diagnosis.
+
+1. Open the [result view](#environmental-result-view), select a UTC hour and
+   compare the stations. Coverage counts and chart gaps show where the inputs
+   are sparse.
+2. Expand **Trace this hour** to find the accepted weather record's Kafka topic,
+   partition and offset. Download the displayed report with both Iceberg snapshot
+   IDs for [reproduction](docs/hourly-environmental-insights.md#snapshots-corrections-and-reproduction).
+3. Review the [event-time verification](docs/event-time-verification.md),
+   [Kafka restart evidence](docs/local-kafka.md#verification-evidence),
+   [weather correction checks](docs/weather-correction-verification.md),
+   and [alert evidence](docs/data-quality-alerts.md#local-verification).
+   The [collection evidence](docs/collection-evidence.md) reconciles one run
+   from Kafka to Iceberg and gives a reproducible window for the station comparison.
+   The [AWS runbook](docs/aws-single-host.md) records the single-host deployment
+   plan and its remaining acceptance checks. The
+   [local Linux probe](docs/linux-bootstrap-verification.md) records installed
+   bootstrap versions and the Spark/Iceberg compatibility result. The
+   [runtime-sizing check](docs/runtime-sizing.md) measures the bounded real pipeline
+   and product jobs against the single-host candidate. The
+   [Linux restart check](docs/linux-restart-verification.md) verifies retained data
+   and checkpoints with no new input and with a pending weather replay.
+   The [local demo rehearsal](docs/demo-rehearsal.md) gives the checked presentation
+   sequence; the [live plan review](docs/aws-plan-review.md) records the proposed
+   AWS resources and the remaining billing/approval gate.
 
 ## Project Documentation
 
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Development Workflow](docs/development-workflow.md)
+- [Delivery Plan Through 11 December 2026](docs/delivery-plan.md)
+- [Free AWS Preflight And Cost Planning](docs/aws-preflight.md)
+- [AWS Single-Host Deployment](docs/aws-single-host.md)
+- [Local Kafka Storage And Restart](docs/local-kafka.md)
+- [Curated Source Coverage And Station History](docs/data-sources.md)
+- [Hourly Air-Quality And Weather Insights](docs/hourly-environmental-insights.md)
+- [Environmental Result View](docs/environmental-result-view.md)
 
 ## Architecture
 
-```text
-OpenAQ API
-    |
-    v
-OpenAQ Kafka Producer
-    |
-    v
-environment.measurements.canonical
-    |
-    v
-Spark Structured Streaming
-    |-- valid events ------> local.lake.canonical_measurements
-    |-- hourly aggregates -> local.lake.hourly_measurement_aggregates
-    `-- invalid events ----> local.lake.quarantine_measurements
+```mermaid
+flowchart TD
+    AQ["OpenAQ station observations"] --> AQT["Kafka measurement topic"]
+    OM["Open-Meteo model weather"] --> OMT["Kafka weather topic"]
+    AQT --> AIR["Spark air quality queries"]
+    OMT --> WEATHER["Spark weather queries"]
+    AIR --> CANONICAL["Iceberg canonical measurements"]
+    AIR --> HOURLY["Iceberg finalized hourly aggregates"]
+    WEATHER --> CONTEXT["Iceberg canonical weather"]
+    AIR --> QUARANTINE["Separate Iceberg quarantine tables"]
+    WEATHER --> QUARANTINE
+    CANONICAL --> LATEST["Latest readings"]
+    HOURLY --> JOIN["Snapshot-pinned hourly comparison"]
+    CONTEXT --> JOIN
+    LATEST --> VIEW["Local result view"]
+    JOIN --> VIEW
+    LATEST --> ALERTS["Data-quality alerts"]
+    JOIN --> ALERTS
+    QUARANTINE --> ALERTS
 ```
 
 Kafka offsets and Spark checkpoints make the processing restartable. OpenAQ
@@ -103,11 +144,21 @@ installations, including Homebrew JDK paths on macOS. Java 21 can be installed w
 brew install openjdk@21
 ```
 
-Start Kafka:
+For a fresh environment, initialize the persistent Kafka directory and start the
+broker, waiting for its API health check:
 
 ```bash
-docker compose up -d
+mkdir -p data/kafka
+docker compose up -d --wait --wait-timeout 120 broker
 ```
+
+If a Kafka container already exists from the earlier configuration, follow the
+[storage migration procedure](docs/local-kafka.md#migrating-the-previous-broker)
+**before** running the updated Compose configuration. Replacing an old container
+without copying its active log directory can lose its Kafka state. The new broker
+stores records and KRaft metadata under ignored `data/kafka/` and publishes port
+9092 only on loopback. Producer state and Spark checkpoints stay at their existing
+paths. Persistent storage does not extend Kafka retention or provide backups.
 
 Create the canonical measurement topic once:
 
@@ -121,6 +172,32 @@ docker exec environmental-streaming-kafka /opt/kafka/bin/kafka-topics.sh \
   --replication-factor 1
 ```
 
+## Local Collection Run
+
+With the virtual environment active, the OpenAQ key loaded and the local broker
+healthy, create both the measurement topic above and the
+[weather topic](#weather-kafka-replay). Then run a bounded collection session.
+
+```bash
+python scripts/collect_local.py --cycles 8 --interval-seconds 900
+```
+
+The runner polls both sources in each cycle and then drains the measurement and
+weather topics into Iceberg. It uses the existing producer state and Spark
+checkpoints. The default is one cycle. Weather requests overlap the previous six
+hours by default, with `--weather-past-hours` available to change the overlap.
+OpenAQ polls the latest readings, so run multiple cycles over the period you want
+to observe.
+The [polling-gap check](docs/polling-gap-verification.md) verifies weather
+catch-up within the requested overlap and explains the OpenAQ history boundary.
+
+Run one collection session at a time. Wait for manual producer or Spark jobs in
+the same checkout to finish before starting the runner. Each step records its
+stdout and stderr under ignored `data/collection/`. A producer failure leaves the
+other source and the Spark drain available. The runner exits with a nonzero status
+if any step fails. Refresh the [result view](#environmental-result-view) after
+the run to see the current coverage.
+
 ## Running The Pipeline
 
 Run one ingestion cycle for the curated locations in
@@ -129,6 +206,14 @@ Run one ingestion cycle for the curated locations in
 ```bash
 python -m environmental_streaming.ingestion.openaq_producer
 ```
+
+The active stations are Munich Stachus (2669), Stuttgart Bad Cannstatt (2936), and
+Hamburg Sternschanze (3015). Sternschanze replaces the stale Hafen station (3071)
+for default polling and current insights. Existing Hafen data and producer-state
+entries remain intact, and its historical Hamburg weather mapping is retained.
+See [source coverage](docs/data-sources.md) for the dated selection evidence and
+the policy for keeping the two station histories distinct. HTTP success and a
+location's newest timestamp do not guarantee fresh readings for every parameter.
 
 Poll the configured locations continuously:
 
@@ -158,9 +243,12 @@ python -m environmental_streaming.processing.measurement_stream
 
 Valid measurements are aggregated into one-hour event-time windows per source,
 location, parameter, and unit. Each finalized window contains the measurement count,
-average, minimum, maximum, and latest measurement timestamp. Spark waits up to two
-hours of event time for late measurements. Older events remain in the canonical sink
-but no longer update a finalized aggregate window.
+average, minimum, maximum, and latest measurement timestamp. A two-hour watermark
+advances with the latest processed measurement time. The canonical sink retains
+valid late records after the hourly window closes. The hourly sink skips Iceberg
+writes when a batch has no finalized output. The
+[event-time verification](docs/event-time-verification.md) demonstrates this on
+Kafka, Spark and Iceberg and compares the result with a read-only recalculation.
 
 Canonical measurements are written to `local.lake.canonical_measurements` in the
 local Iceberg warehouse. Each micro-batch is merged by Kafka topic, partition, and
@@ -197,6 +285,11 @@ returns a non-zero exit code when any table fails its identity or partition chec
 Use `--source weather` for both weather tables, or `--source all` for all five
 tables. The default remains `--source openaq` so existing OpenAQ-only deployments
 do not require weather tables.
+
+Audit timestamps (`latest_timestamp`, `latest_snapshot_at`) now use ISO 8601 UTC
+with an explicit `Z`, including available microseconds. Earlier reports contained
+host-local timestamps without offsets. Consumers must accept the UTC suffix and
+regenerate old reports from Iceberg rather than relabel old timestamp strings.
 
 Inspect small-file and snapshot maintenance needs without changing the tables:
 
@@ -245,9 +338,70 @@ python -m environmental_streaming.products.air_quality_insights \
 These statuses describe data availability, not health risk or regulatory air-quality
 classification.
 
+Report times, measurement ages and snapshot-age recommendations are independent
+of the Python host timezone. No `TZ=UTC` environment setting is required. Earlier
+air-quality reports could label a host-local time as UTC and misclassify freshness;
+regenerate those reports as well. Table schemas, stored event times, checkpoints
+and producer state are unchanged; no lake migration or replay is needed.
+
 All runtime state, checkpoints, and measurement outputs live under `data/` and are
 excluded from version control. Legacy Parquet outputs and checkpoints may remain
 there after the Iceberg cutover, but the pipeline no longer updates or deletes them.
+
+## Data-Quality Alerts
+
+Generate the read-only alert report after the streaming jobs:
+
+```bash
+python -m environmental_streaming.products.data_quality_alerts
+```
+
+The report includes stale or missing selected readings, low hourly coverage and
+recent quarantine entries with Kafka lineage. See
+[Data-Quality Alerts](docs/data-quality-alerts.md) for thresholds and refresh commands.
+
+## Joint Hourly Environmental Report
+
+Combine finalized hourly air-quality statistics with canonical weather on a
+complete station/hour grid:
+
+```bash
+python -m environmental_streaming.products.hourly_environmental_insights \
+  --parameter pm25 --hours 48
+```
+
+The bounded read-only report uses explicit station mappings and UTC, preserves
+missing data, and records its Iceberg snapshot inputs. Point weather is labelled
+at the start of each hour; precipitation is aligned from its preceding-hour sum
+at the end. Later refreshes use accepted weather corrections. Missing finalized
+aggregates remain visible even when current measurements exist. All input tables
+must already exist; Kafka can remain stopped.
+
+See [Hourly Insights](docs/hourly-environmental-insights.md) for coverage meanings,
+station-comparison limits, attribution and reproduction with snapshot IDs.
+
+## Environmental Result View
+
+The local browser view compares station coverage, the latest selected OpenAQ
+measurements and aligned hourly air-quality and weather series. Expand
+**Trace this hour** for source evidence and the exact hourly JSON displayed.
+From the repository root, with the Python environment active:
+
+```bash
+mkdir -p data/products/view
+cp web/index.html web/view.css web/view.js data/products/view/
+python -m environmental_streaming.products.hourly_environmental_insights \
+  > data/products/hourly-view.tmp && \
+  mv data/products/hourly-view.tmp data/products/view/hourly_environmental_insights.json
+python -m environmental_streaming.products.air_quality_insights \
+  > data/products/latest-view.tmp && \
+  mv data/products/latest-view.tmp data/products/view/air_quality_insights.json
+python -m http.server 8765 --bind 127.0.0.1 --directory data/products/view
+```
+
+Open [the local view](http://127.0.0.1:8765/) in a browser.
+See [Environmental Result View](docs/environmental-result-view.md) for
+refresh, time alignment and how to interpret station coverage.
 
 ## Weather Source Check
 
@@ -515,7 +669,19 @@ provide city-level context rather than weather measured at the OpenAQ stations.
 
 ## Roadmap
 
-Phases 1 and 2 are complete. Phase 3 is in progress: the next outcome is weather
-ingestion followed by temporal and spatial enrichment of air-quality observations.
-See the maintained [Roadmap](docs/roadmap.md) for completed capabilities, upcoming
-work, and phase completion criteria.
+Phases 0-2 are complete. Weather ingestion, correction-aware polling, separate
+Iceberg sinks, weather auditing and a joint hourly air-quality/weather report are
+implemented. Next are broader real-path restart/coverage verification, a small
+time-series and comparison view, and data-quality alerts.
+
+Completion is scheduled for **11 December 2026**, with about six maintainer hours
+per week. AWS is required for a reproducible single-machine deployment and bounded
+integration/demo sessions. Development and data collection remain local; additional
+project costs are limited to **EUR 20 total including taxes through completion**,
+not per month. Chargeable resources require a concrete estimate and explicit
+approval before creation. There is no permanent cloud operation or HA target.
+
+See the [Roadmap](docs/roadmap.md), [delivery plan](docs/delivery-plan.md), and
+[free AWS preflight](docs/aws-preflight.md) for milestones, acceptance evidence,
+remaining account checks, and cost assumptions. No AWS deployment is implemented
+or authorized by this documentation.

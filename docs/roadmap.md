@@ -17,6 +17,13 @@ or missing data.
 
 ## Phase Overview
 
+The delivery deadline is **2026-12-11**, with about six maintainer hours per week
+and **EUR 20 total additional project costs including taxes** through completion.
+AWS is required, but development/data collection stay local; cloud use is limited
+to explicitly approved integration and demonstration sessions on one machine.
+The [delivery plan](delivery-plan.md) defines the dated milestones and acceptance
+criteria. The first package is the [free AWS preflight](aws-preflight.md).
+
 | Phase | Outcome | Status |
 |---|---|---|
 | Phase 0 | Stable real-data foundation | Complete |
@@ -92,18 +99,23 @@ Already delivered:
   equal-receipt conflict detection, accepted Kafka lineage, and a separate checkpoint
 - read-only weather table auditing with canonical business-key and quarantine
   transport-key checks, day partitions, latest timestamps, files, and snapshots
+- timezone-independent report timestamps, air-quality freshness and maintenance
+  snapshot-age checks, with explicit UTC audit output
+- a [data-quality alert report](data-quality-alerts.md) for latest-value freshness,
+  hourly coverage and recent quarantine with Kafka lineage
+- a verified active Hamburg source at Sternschanze, retaining Hafen history and
+  its city-weather mapping with an explicit station-transition policy
+- a bounded hourly air-quality/weather report with UTC alignment, explicit gaps,
+  station coverage, accepted weather lineage and snapshot-based reproduction
+- a [local result view](environmental-result-view.md) with station coverage,
+  latest measurements, UTC time series and a comparison for a shared hour
 
-Next outcomes:
+Remaining outcomes include the free AWS account and billing preflight and
+broader local restart and coverage evidence for the implemented source paths.
 
-1. Ingest weather observations through a dedicated source contract.
-2. Store weather data with replay-safe identities and auditable lineage.
-3. Join air-quality and weather observations by location and event time.
-4. Add city comparison and longer-term time-series views.
-5. Introduce explainable anomaly and missing-data alerts.
+### Weather Verification
 
-### Next Package - Weather Ingestion
-
-The [planned weather architecture](architecture.md#planned-weather-ingestion)
+The [implemented weather architecture](architecture.md#weather-ingestion)
 defines Open-Meteo hourly model data, a dedicated event contract, dataset-aware
 business identities, and correction and replay semantics. The weather contract,
 location configuration, HTTP client, canonical conversion, and their validation
@@ -111,20 +123,45 @@ tests are implemented. Raw source checks, event exports, and explicit Kafka
 replay, direct live ingestion, stateful polling, and separate canonical/quarantine
 weather Iceberg sinks are available.
 
-Deliver it in small, reviewable steps:
+The implementation is available; operational verification still needs broader
+repeatable evidence before weather ingestion is considered fully accepted.
 
-1. Broaden verification of the real multi-location source-to-Kafka-to-Iceberg path,
-   including restart behavior, replay with new Kafka offsets, changed values for
-   the same hour, out-of-order responses,
-   and explicit catch-up after a polling gap. Extend coverage verification beyond
-   the existing read-only identity/partition audit and document operating commands
-   in the README.
+The [local Kafka verification](local-kafka.md#verification-evidence) records the
+2026-11-03 real multi-location ingestion, preserved broker state across migration,
+restart and recreation, and unchanged Iceberg snapshots on a second Spark run.
+The host-dependent audit/insight timestamp issue is addressed by the
+[UTC report boundary](architecture.md#report-timestamp-boundary). Source freshness
+gaps, correction replay and polling-gap catch-up still need broader real-path evidence.
 
-The package is complete when real weather values for the configured locations
+The [source coverage review](data-sources.md) replaces the stale Hamburg Hafen
+default with Sternschanze while preserving both identities and historical context.
+Some sensors still expose old values even at an otherwise current station;
+freshness remains a per-parameter concern, and latest polling does not prove
+complete hourly coverage. The [weather correction verification](weather-correction-verification.md)
+shows a newer receipt replacing one canonical value for the same hour through
+Kafka and Spark. Identical and older replays reach Spark at new offsets and
+preserve the accepted row and its lineage.
+The [quarantine verification](data-quality-alerts.md#trace-a-weather-alert-to-kafka)
+follows a missing weather value from the alert through Iceberg to the exact
+Kafka record and checks the preserved payload.
+The [polling-gap verification](polling-gap-verification.md) recovered six missing
+weather hours per location through the existing producer, Kafka and Spark.
+
+Remaining verification:
+
+1. Verify host reboot and the deployed Linux/AWS runtime. The local weather
+   catch-up check covers a simulated gap inside the six-hour overlap. The OpenAQ
+   latest-reading poll requires a separate historical retrieval mechanism to
+   recover observations missed between polls.
+
+Weather verification is complete when real values for the configured locations
 reach Iceberg, unchanged or replayed data creates no duplicate business keys,
 newer responses update existing keys, older replays cannot revert them, and invalid
-events retain their trace metadata in quarantine. Air-quality joins and alerts are
-subsequent packages.
+events retain their trace metadata in quarantine. The read-only air-quality join
+is implemented; its [report contract](hourly-environmental-insights.md) handles
+accepted weather corrections on refresh and exposes gaps instead of filling them.
+The result view consumes the hourly and latest-measurement reports. The quality
+alert report runs separately and records the evidence for each trigger.
 
 Phase 3 is complete when the platform provides a reproducible environmental view
 that combines air quality and weather, supports comparison over time, and emits
@@ -132,13 +169,34 @@ actionable alerts with traceable evidence.
 
 ## Phase 4 - Operations And Cloud
 
-Planned outcomes:
+Required completion outcomes:
 
-- metrics and structured logs for ingestion, processing, freshness, and failures
-- Kafka lag and checkpoint health monitoring
-- infrastructure defined with Terraform
-- reproducible cloud deployment and documented operating procedures
-- CI/CD and security checks appropriate for the deployed environment
+- [Single-host Terraform and bootstrap](aws-single-host.md) prepared and tested
+  with a mock AWS provider; the [live plan review](aws-plan-review.md) now records
+  11 creates, no updates/deletes; billing, approval and cloud verification remain
+- [Local Ubuntu AMD64 bootstrap probe](linux-bootstrap-verification.md) passed
+  real package installation, offline systemd unit checks and Spark/Iceberg
+  compatibility; active services and host lifecycle remain unverified
+- [Bounded Linux resource measurement](runtime-sizing.md) completed both live
+  source paths and all product reports with Kafka alive: 2.09 GiB cgroup peak
+  under a 6 GiB limit, with no OOM; on-host sizing confirmation remains
+- [Linux process restart verification](linux-restart-verification.md) preserved
+  all five query checkpoints and table contents, including one weather replay
+  retained across a broker restart; host reboot remains unverified
+- durable Kafka data, producer state, Iceberg warehouse, and separate checkpoints
+  across process/container restart and reboot
+- bounded real API-to-Iceberg runs, restart/replay evidence, and repeatable deployment
+- basic operational reports and data-quality alerts, reusing existing audits
+- [Local demo rehearsal](demo-rehearsal.md) reproduced the pinned comparison and
+  verified lineage, stale cards and visible gaps without modifying the warehouse
+- explicit cost approval, aggregate runtime/storage limits, teardown verification,
+  and a runbook with known limitations
+
+No Kubernetes, high availability, managed Kafka/Spark, or permanent cloud operation
+is planned. Broader monitoring, notification integrations and automated delivery
+can follow later; the current Ruff/Pytest CI remains the baseline. Budget alerts
+do not impose a hard spending cap. See the [AWS preflight](aws-preflight.md) for
+the conservative estimate, unknown billing fields and approval gate.
 
 ## Success Criteria
 
