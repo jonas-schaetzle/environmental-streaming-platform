@@ -32,7 +32,7 @@ ICEBERG_WAREHOUSE_PATH = str(
 
 def create_spark_session(app_name: str = "measurement-kafka-stream") -> SparkSession:
     configure_java_runtime()
-    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
+    configure_python_runtime()
 
     return (
         SparkSession.builder.appName(app_name)
@@ -55,6 +55,10 @@ def create_spark_session(app_name: str = "measurement-kafka-stream") -> SparkSes
         )
         .getOrCreate()
     )
+
+
+def configure_python_runtime() -> str:
+    return os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
 
 
 def configure_java_runtime() -> str | None:
