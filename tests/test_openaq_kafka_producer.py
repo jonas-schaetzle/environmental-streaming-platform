@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import pytest
 import requests
 
 from environmental_streaming.ingestion import openaq_producer as openaq_kafka_producer
@@ -155,6 +156,44 @@ def test_run_cycle_publishes_new_events_and_persists_state(
     assert openaq_kafka_producer.load_state(state_path) == {
         "openaq:2178:3916": "2026-09-10T14:00:00Z"
     }
+
+
+def test_state_failure_after_delivery_can_republish_the_same_observation(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    event = {
+        "source": "openaq",
+        "location_id": 2669,
+        "sensor_id": 1,
+        "measured_at_utc": "2026-12-03T10:00:00Z",
+    }
+    published = []
+    monkeypatch.setattr(
+        openaq_kafka_producer, "fetch_location_events", lambda *args: [event]
+    )
+    monkeypatch.setattr(
+        openaq_kafka_producer,
+        "produce_events",
+        lambda events, **kwargs: published.extend(events) or len(events),
+    )
+    original_write = openaq_kafka_producer.write_state
+
+    def fail_write(*args):
+        raise OSError("simulated state persistence failure")
+
+    monkeypatch.setattr(openaq_kafka_producer, "write_state", fail_write)
+    config = openaq_kafka_producer.OpenAQProducerConfig(
+        locations=(openaq_kafka_producer.OpenAQLocation(2669, "Test"),),
+        state_path=tmp_path / "state.json",
+    )
+    with pytest.raises(OSError, match="state persistence failure"):
+        openaq_kafka_producer.run_cycle(config, "test-api-key")
+    assert not config.state_path.exists()
+    monkeypatch.setattr(openaq_kafka_producer, "write_state", original_write)
+    openaq_kafka_producer.run_cycle(config, "test-api-key")
+    openaq_kafka_producer.run_cycle(config, "test-api-key")
+    assert published == [event, event]
 
 
 def test_run_cycle_continues_after_one_location_request_fails(

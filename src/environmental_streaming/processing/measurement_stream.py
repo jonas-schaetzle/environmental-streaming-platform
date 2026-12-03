@@ -2,12 +2,15 @@ from collections.abc import Callable
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import (
-    avg,
+    aggregate,
     col,
-    count,
+    collect_set,
     from_json,
+    lit,
     max as spark_max,
     min as spark_min,
+    size,
+    struct,
     window,
 )
 from pyspark.sql.streaming import StreamingQuery
@@ -16,7 +19,6 @@ from environmental_streaming.lakehouse.tables import (
     CANONICAL_MEASUREMENT_COLUMNS,
     HOURLY_AGGREGATE_COLUMNS,
     HOURLY_AGGREGATE_IDENTITY_COLUMNS,
-    HOURLY_AGGREGATE_UPDATE_COLUMNS,
     ICEBERG_CANONICAL_BATCH_VIEW,
     ICEBERG_CANONICAL_CHECKPOINT_PATH,
     ICEBERG_CANONICAL_TABLE,
@@ -101,8 +103,11 @@ def aggregate_measurements(
             col("unit"),
         )
         .agg(
-            count("*").alias("measurement_count"),
-            avg("value").alias("average_value"),
+            # Keep transport retries out of statistics without another stateful
+            # operator. The set expires with the same event-time window.
+            collect_set(struct("sensor_id", "measured_at_utc", "value")).alias(
+                "observations"
+            ),
             spark_min("value").alias("minimum_value"),
             spark_max("value").alias("maximum_value"),
             spark_max("measured_at_utc").alias("latest_measured_at_utc"),
@@ -114,8 +119,13 @@ def aggregate_measurements(
             "location_id",
             "parameter",
             "unit",
-            "measurement_count",
-            "average_value",
+            size("observations").cast("long").alias("measurement_count"),
+            (
+                aggregate(
+                    "observations", lit(0.0), lambda total, row: total + row["value"]
+                )
+                / size("observations")
+            ).alias("average_value"),
             "minimum_value",
             "maximum_value",
             "latest_measured_at_utc",
@@ -204,13 +214,14 @@ def merge_iceberg_hourly_aggregate_batch(
     try:
         # Watermark progress can produce an empty output batch.
         if not batch.isEmpty():
+            # Finalized windows are immutable. Rebuilding a new checkpoint
+            # from retained Kafka input must not overwrite archived hours.
             merge_iceberg_batch(
                 batch,
                 ICEBERG_HOURLY_AGGREGATE_TABLE,
                 ICEBERG_HOURLY_AGGREGATE_BATCH_VIEW,
                 HOURLY_AGGREGATE_COLUMNS,
                 HOURLY_AGGREGATE_IDENTITY_COLUMNS,
-                HOURLY_AGGREGATE_UPDATE_COLUMNS,
             )
     finally:
         batch.unpersist()

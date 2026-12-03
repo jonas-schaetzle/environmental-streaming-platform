@@ -1,4 +1,4 @@
-"""Run bounded local collection and drain the existing Kafka topics into Iceberg."""
+"""Poll both sources and drain their Kafka topics after each bounded cycle."""
 
 import argparse
 import fcntl
@@ -88,11 +88,14 @@ def collect(args: argparse.Namespace, lock_fd: int) -> int:
                 lock_fd=lock_fd,
             )
         )
+        for name, module, *options in STEPS:
+            statuses.append(
+                run_step(
+                    directory, f"{name}-{cycle:03}", module, *options, lock_fd=lock_fd
+                )
+            )
         if cycle < args.cycles:
             time.sleep(args.interval_seconds)
-
-    for name, module, *options in STEPS:
-        statuses.append(run_step(directory, name, module, *options, lock_fd=lock_fd))
 
     if any(statuses):
         print("One or more steps failed. See the collection logs.", file=sys.stderr)

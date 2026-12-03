@@ -94,9 +94,10 @@ quarantine records and connects every stored row to its transport origin.
 | `local.lake.quarantine_measurements` | Invalid observations with a validation reason | Kafka topic, partition, and offset | Day of `kafka_timestamp` |
 | `local.lake.hourly_measurement_aggregates` | Finalized hourly statistics | Window, source, location, parameter, and unit | Day of `window_start` |
 
-The canonical and quarantine tables use append-only merge behavior: a known Kafka
-identity is not inserted again. The aggregate table updates a known business key
-with recalculated count, average, minimum, maximum, and latest observation time.
+All three measurement tables use insert-only merge behavior: a known identity is
+not inserted again or updated. Finalized hourly windows are immutable. Canonical
+and quarantine identities are transport identities; the hourly query separately
+suppresses identical observations before calculating counts and means.
 
 All tables use Iceberg format version 2 with Parquet data files. The local Hadoop
 catalog is named `local`, and its warehouse is stored under `data/warehouse`.
@@ -122,6 +123,43 @@ catalog is named `local`, and its warehouse is stored under `data/warehouse`.
 
 This design does not rely on a broad exactly-once claim. It combines checkpointed
 source progress with deterministic identities and idempotent sink operations.
+
+### Measurement Retries And Hourly Upgrade
+
+OpenAQ Kafka delivery and the local producer-state write are separate operations.
+A crash, partial delivery or persistence failure can republish an observation at
+a new Kafka offset. Both deliveries remain in the canonical transport history;
+its row count is not a count of distinct source observations.
+
+Within each hourly source/location/parameter/normalized-unit group, the query
+collects distinct `(sensor_id, measured_at_utc, value)` combinations. Counts and
+means use that set. Equal values from different sensors or times remain distinct;
+different values for the same sensor/time also remain distinct. OpenAQ revisions
+are not resolved without a reliable revision-order contract. The producer's
+timestamp filter can still suppress a changed value at an unchanged timestamp.
+This is retry suppression, not a complete source-revision policy.
+
+The set belongs to the existing one-hour aggregation and expires under its
+two-hour watermark. There is no second stateful operator or unbounded lifetime
+deduplication index, but memory grows with distinct observations in open windows.
+Very late deliveries can enter canonical history without reopening a finalized
+hour. A globally advancing watermark is not a per-station completeness guarantee.
+
+The aggregation state schema changed on 2026-12-03. Do not reuse the previous
+`data/checkpoints/iceberg_hourly_measurement_aggregates` checkpoint. The new
+default is `data/checkpoints/iceberg_hourly_measurement_aggregates_distinct_v2`.
+No payload, table schema, canonical/quarantine checkpoint or stored row is migrated.
+Old checkpoints and lake data remain retained. Do not run old and new writers
+concurrently.
+
+The new checkpoint initially reads the Kafka input still retained. Insert-only
+hourly merges preserve previously finalized rows, including their legacy counts.
+Newly finalized hours use distinct counts. This does not reconstruct expired
+Kafka history or correct old duplicate-weighted results. A rebuild requires a
+separate reviewed migration with complete source inputs; never clear checkpoints
+or overwrite archived hours to make the upgrade run. Use an isolated warehouse
+for controlled verification or a uniformly new demonstration dataset. Historical
+snapshot-pinned reports keep their original interpretation.
 
 Changing a payload schema, normalization rule, merge identity, event-time window,
 watermark, grouping key, or checkpoint path requires an explicit compatibility and

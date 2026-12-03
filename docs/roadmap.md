@@ -59,7 +59,7 @@ Delivered:
 - one-hour event-time windows with a two-hour late-data watermark
 - canonical, quarantine, and hourly aggregate Iceberg tables
 - idempotent measurement writes based on Kafka identity
-- replay-safe aggregate upserts based on the window business key
+- replay-safe finalized hours based on the window business key
 - read-only table and backfill auditing
 - explicit data-file compaction and snapshot-expiration workflows
 - a package structure that separates ingestion, processing, lakehouse, products,
@@ -109,6 +109,11 @@ Already delivered:
   station coverage, accepted weather lineage and snapshot-based reproduction
 - a [local result view](environmental-result-view.md) with station coverage,
   latest measurements, UTC time series and a comparison for a shared hour
+- distinct-observation hourly statistics with a versioned checkpoint and immutable
+  finalized hours; the [December retry drill](collection-evidence.md#dense-historical-demo-and-delivery-retry-check)
+  follows a real Kafka redelivery after producer-state persistence fails
+- a historical 24-hour comparison with 24/23/23 paired station-hours, preserving
+  actual source gaps and separating stale latest values from historical analysis
 
 Remaining outcomes include the free AWS account and billing preflight and
 broader local restart and coverage evidence for the implemented source paths.
