@@ -3,6 +3,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -76,6 +77,26 @@ def test_configure_java_runtime_raises_clear_error_when_java_is_missing(
         spark_runtime.configure_java_runtime()
 
 
+def test_session_factory_selects_python_and_preserves_explicit_worker_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session_class = MagicMock()
+    builder = session_class.builder
+    for method in ("appName", "master", "config"):
+        getattr(builder, method).return_value = builder
+    monkeypatch.setattr(spark_runtime, "SparkSession", session_class)
+    monkeypatch.setattr(spark_runtime, "configure_java_runtime", lambda: None)
+    monkeypatch.delenv("PYSPARK_PYTHON", raising=False)
+
+    assert spark_runtime.create_spark_session() is builder.getOrCreate.return_value
+    assert os.environ["PYSPARK_PYTHON"] == sys.executable
+    builder.config.assert_any_call("spark.jars.packages", spark_runtime.SPARK_PACKAGES)
+
+    monkeypatch.setenv("PYSPARK_PYTHON", "/explicit/python")
+    spark_runtime.create_spark_session()
+    assert os.environ["PYSPARK_PYTHON"] == "/explicit/python"
+
+
 def test_python_workers_use_the_running_interpreter_without_path_activation(
     tmp_path: Path,
 ) -> None:
@@ -94,9 +115,21 @@ def test_python_workers_use_the_running_interpreter_without_path_activation(
             "-c",
             textwrap.dedent("""
                 import sys
-                from environmental_streaming.runtime.spark import create_spark_session
+                from pyspark.sql import SparkSession
+                from environmental_streaming.runtime.spark import (
+                    configure_java_runtime, configure_python_runtime,
+                )
 
-                spark = create_spark_session("worker-interpreter-regression")
+                # Exercise a real Python worker without fetching unrelated
+                # Kafka/Iceberg artifacts from Maven in this regression test.
+                configure_java_runtime()
+                configure_python_runtime()
+                spark = (
+                    SparkSession.builder.appName("worker-interpreter-regression")
+                    .master("local[1]")
+                    .config("spark.ui.enabled", "false")
+                    .getOrCreate()
+                )
                 try:
                     assert spark.sparkContext.pythonExec == sys.executable
                     result = spark.createDataFrame([(42,)], ["value"]).collect()
