@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "environmental-streaming-platform"
 version = "0.1.0"
-description = "A streaming data platform for real-time environmental measurements."
+description = "A restartable environmental data platform with bounded streaming runs."
 requires-python = ">=3.11"
 
 [tool.setuptools.packages.find]
