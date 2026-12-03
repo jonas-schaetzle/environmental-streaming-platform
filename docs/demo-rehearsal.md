@@ -1,5 +1,29 @@
 # Local Demo Rehearsal
 
+## Current December Presentation
+
+Use the [dense historical demo](collection-evidence.md#dense-historical-demo-and-delivery-retry-check)
+for the time-series presentation. Its 24-hour window contains 24/23/23 paired
+station-hours, with two real source gaps and stale latest-value cards. Serve its
+dedicated `view/` directory using the linked command.
+
+1. Explain the question: compare selected station observations with model context
+   while showing which hours are actually available.
+2. Select November 21 12:00 UTC: PM2.5 is 13.23, 9.20 and 1.50 µg/m³. Trace a
+   weather value to its Kafka identity and the two exact report snapshots.
+3. Show Stuttgart's missing final hour and Hamburg's missing first hour. Explain
+   source timestamp buckets and the upstream one-hour periods; do not describe
+   the plot as an official time-weighted exposure series or causal analysis.
+4. Explain the delivery failure: 152 source observations produce 153 canonical
+   deliveries, while the deliberately repeated observation counts once in its
+   finalized hour. Show `report.json` for checkpoint continuation.
+5. State the operating boundary: bounded local processing is verified; AWS
+   deployment/reboot still require cost approval and on-host evidence.
+
+The November rehearsal below remains dated historical evidence.
+
+## November Baseline
+
 The local November rehearsal was completed on 2026-12-01 using application
 revision `0b7455e`. No application behavior changed for this check. Ruff, all
 112 Python tests and all three Terraform mock tests passed.

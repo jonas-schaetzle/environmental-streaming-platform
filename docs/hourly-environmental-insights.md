@@ -45,6 +45,16 @@ comparing refreshes.
 
 ## Time Meaning And Missing Data
 
+Air observations are grouped by their canonical source timestamps. An upstream
+value can already be an average over a reporting period ending at that timestamp;
+the platform does not reconstruct or time-weight those source intervals. The
+[December historical demo](collection-evidence.md#dense-historical-demo-and-delivery-retry-check)
+records that distinction explicitly. Weather at the labelled timestamp supplies
+context, not a causal or regulatory comparison over identical sampling periods.
+New hourly windows suppress identical normalized observations; older finalized
+rows retain their legacy counts. See the
+[hourly upgrade semantics](architecture.md#measurement-retries-and-hourly-upgrade).
+
 | Output | Relation to air-quality window 10:00-11:00 UTC |
 |---|---|
 | Air-quality count/mean/minimum/maximum | Existing finalized statistics of ingested observations in the window |

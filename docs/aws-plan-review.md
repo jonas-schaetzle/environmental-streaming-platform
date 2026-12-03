@@ -42,6 +42,22 @@ not establish create permissions, EC2 capacity, successful cloud-init or a worki
 runtime. A current tag-filtered EC2 read returned no project instances; it does
 not prove zero historical account charges.
 
+## Read-Only Recheck On 2026-12-03
+
+The confirmed `default` profile authenticated as a non-root identity in the same
+account as the reviewed plan. Free EC2 inventory calls in Frankfurt returned
+zero active project instances and zero volumes, public addresses or VPCs tagged
+`Project=environmental-streaming-demo`. These are scoped inventory counts, not
+an account-wide billing audit. Sanitized results are retained in ignored
+`data/verification/december_source_mcdfbi2m/aws-readiness.json`.
+
+No apply, paid resource creation or deletion was executed. The maintainer has
+described previous project charges as negligible, but a concrete upper bound,
+billing currency and tax rate are still needed to finalize the gross calculation
+and request the exact deployment approval. The December 1 price proposal below
+remains dated and unapproved. Local data-density and retry verification can
+proceed without cloud provisioning.
+
 ## Dated Price Proposal
 
 Public rates were retrieved on December 1 through the free AWS Price List API.
