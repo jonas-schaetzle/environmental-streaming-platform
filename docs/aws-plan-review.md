@@ -1,5 +1,27 @@
 # AWS Plan Review And Cost Proposal
 
+## December 8 Approved Execution
+
+The dated proposals below are historical. The maintainer subsequently reported
+prior project charges as negligible and explicitly approved the refreshed
+December 8 plan and quote. It retained the single `t3.large`, Standard credits,
+40 GiB gp3 baseline and operator-only SSH, with **24 aggregate instance/address
+hours, four aggregate 40 GiB volume-days and 1 GB internet egress**. All retries
+and both deployments share those allowances; they are not per deployment.
+
+Fresh public rates were USD 0.096/instance-hour, 0.0952/gp3 GB-month,
+0.005/IPv4-hour and 0.09/egress GB. Using a conservative 28-day storage month,
+the approved maximum quantity estimate was **USD 3.058**, or **EUR 4.97 gross**
+at assumed 1.25 EUR/USD and a 1.30 tax factor. These are buffers, not verified
+account conversion/tax rates. No credit/free tier was assumed. The working
+allocation was EUR 10 gross within the EUR 20 total gross project limit.
+
+The approval included real ingestion, reboot, fresh provisioning/recovery,
+demo, verified exports and deletion of only the newly created project resources
+including root storage by December 11. Both deployments have now been removed;
+see [execution, inventory and cost evidence](aws-integration-verification.md).
+No further paid resource creation is authorized by this document.
+
 ## Live Plan Reviewed On 2026-12-01
 
 The November plan-review package was resumed after the interrupted November 26

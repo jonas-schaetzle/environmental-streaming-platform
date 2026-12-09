@@ -19,8 +19,11 @@ timestamp, the PM2.5 readings are 13.23, 9.20 and 1.50 µg/m³. Gaps remain visi
 This compares selected stations and model context; it does not establish a
 weather effect or citywide exposure. See the [checked demo and local replay](docs/collection-evidence.md#dense-historical-demo-and-delivery-retry-check).
 
-Operation uses bounded Spark runs and an explicit report refresh. The local
-Linux runtime is verified; real AWS deployment and host reboot remain open.
+Operation uses bounded Spark runs and an explicit report refresh. The
+[AWS integration and recovery check](docs/aws-integration-verification.md) passed
+real API ingestion, host reboot, stop/start and recovery on fresh infrastructure.
+Both deployments were removed after verified local exports; no public demo stays
+online. OpenAQ latest values were stale during the check and remain labeled so.
 
 ## Portfolio Walkthrough
 
@@ -37,7 +40,7 @@ worked cases covering late data, corrections and data-quality diagnosis.
 3. Use the [demo rehearsal](docs/demo-rehearsal.md) for a short presentation,
    and the [architecture](docs/architecture.md) for contracts, replay behavior
    and evidence links. The [AWS runbook](docs/aws-single-host.md) records the
-   deployment procedure and remaining cloud acceptance checks.
+   deployment procedure, state-preserving recovery and teardown.
 
 ## Project Documentation
 
@@ -47,6 +50,7 @@ worked cases covering late data, corrections and data-quality diagnosis.
 - [Delivery Plan Through 11 December 2026](docs/delivery-plan.md)
 - [Free AWS Preflight And Cost Planning](docs/aws-preflight.md)
 - [AWS Single-Host Deployment](docs/aws-single-host.md)
+- [AWS Integration And Recovery Evidence](docs/aws-integration-verification.md)
 - [Local Kafka Storage And Restart](docs/local-kafka.md)
 - [Curated Source Coverage And Station History](docs/data-sources.md)
 - [Hourly Air-Quality And Weather Insights](docs/hourly-environmental-insights.md)
@@ -682,10 +686,11 @@ provide city-level context rather than weather measured at the OpenAQ stations.
 
 ## Roadmap
 
-Phases 0-2 are complete. Weather ingestion, correction-aware polling, separate
-Iceberg sinks, weather auditing and a joint hourly air-quality/weather report are
-implemented. Next are broader real-path restart/coverage verification, a small
-time-series and comparison view, and data-quality alerts.
+The environmental product, result view and data-quality alerts are implemented.
+AWS integration, host lifecycle and fresh-machine recovery passed on December 8.
+The [cloud evidence](docs/aws-integration-verification.md) records bounded workload
+limits, stale source values and complete teardown. Final release and delayed-billing
+reconciliation remain completion tasks.
 
 Completion is scheduled for **11 December 2026**, with about six maintainer hours
 per week. AWS is required for a reproducible single-machine deployment and bounded
@@ -696,5 +701,6 @@ approval before creation. There is no permanent cloud operation or HA target.
 
 See the [Roadmap](docs/roadmap.md), [delivery plan](docs/delivery-plan.md), and
 [free AWS preflight](docs/aws-preflight.md) for milestones, acceptance evidence,
-remaining account checks, and cost assumptions. No AWS deployment is implemented
-or authorized by this documentation.
+dated account checks and cost assumptions. The approved December 8 session is
+complete and its resources are deleted. Any new paid session needs a refreshed
+quote and explicit approval; this documentation grants no ongoing cloud authority.

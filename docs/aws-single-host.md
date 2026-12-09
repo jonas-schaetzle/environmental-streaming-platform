@@ -6,6 +6,11 @@ Frankfurt (`eu-central-1`). It matches the candidate in the
 Creation requires a reviewed live plan, an updated cost calculation and explicit
 approval of the total runtime and storage allowance.
 
+The [December 8 cloud acceptance](aws-integration-verification.md) passed for
+application revision `39e587e`, including fresh-machine recovery. Both cloud
+deployments were deleted after verified local exports. The instructions below
+describe reproduction; a new paid session requires a fresh quote and approval.
+
 ## Local Validation
 
 Use Terraform 1.14.x (tested with 1.14.9). The lock file pins the signed AWS
@@ -27,16 +32,16 @@ AMI or first boot.
 The [local Linux bootstrap probe](linux-bootstrap-verification.md) exercises the
 unmodified installer on Ubuntu 24.04 AMD64 and records installed package versions,
 offline unit validation and a Spark/Iceberg compatibility check. Actual service
-activation, cloud-init and host reboot remain separate acceptance checks.
+activation, cloud-init and host reboot were subsequently verified on AWS.
 The [bounded runtime-sizing check](runtime-sizing.md) measures Kafka plus
 sequential Spark processes and retained disk usage for the current workload.
 The [Linux process-restart check](linux-restart-verification.md) verifies the
 retained real-data state and checkpoint continuation after broker restarts.
-EC2 service activation, permissions and host reboot remain separate checks.
+The cloud check also verifies EC2 service activation, permissions and host reboot.
 
 The [live plan review and dated cost proposal](aws-plan-review.md) records the
-December 1 plan: 11 creates, no updates/deletes and no provisioning. Billing
-confirmation and explicit cost approval remain open.
+historical December 1 plan and the refreshed December 8 approval: 11 creates
+per deployment, no unrelated updates/deletes. Final billing remains unreviewed.
 
 ## Review Inputs And The Live Plan
 
@@ -60,10 +65,16 @@ verified.
 
 ```bash
 terraform -chdir=infra/aws plan -input=false \
+  -state="$(pwd)/data/terraform/terraform.tfstate" \
   -var-file="$(pwd)/data/terraform/demo.tfvars" \
   -out="$(pwd)/data/terraform/demo.tfplan"
 terraform -chdir=infra/aws show "$(pwd)/data/terraform/demo.tfplan"
 ```
+
+Use the same absolute state path for every plan, apply, output and destroy call.
+The December 8 execution kept its state under its private session directory;
+do not substitute the example path for an existing deployment's state. See the
+[recovery runbook](aws-recovery-runbook.md#retain-the-exact-deployment-records).
 
 Review the plan and account before requesting provisioning approval. The expected
 shape is one `t3.large` with Standard CPU credits, an encrypted 40 GiB gp3 root
@@ -107,5 +118,6 @@ termination, export evidence and any data required for reproduction. Terminating
 the instance deletes its root volume. Confirm the project resources are gone and
 review delayed billing. See [EC2 lifecycle behavior](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-lifecycle.html).
 
-The live plan, on-host sizing confirmation, service restart and host reboot checks
-remain deployment acceptance steps.
+The executed acceptance evidence covers those checks and the separate
+[fresh-machine restore procedure](aws-recovery-runbook.md). It does not prove
+crash consistency after an abrupt disk failure or automatic application startup.

@@ -7,7 +7,7 @@ restartable, auditable analytical data products. The current production path use
 OpenAQ as its source, Kafka as the event backbone, Spark Structured Streaming for
 validation and event-time processing, and Apache Iceberg for analytical storage.
 
-The platform is local-first today. The planned AWS target is one machine running
+The platform is local-first today. The verified AWS target is one machine running
 the existing Kafka, local-mode Spark and Iceberg stack for bounded integration
 and demonstration sessions. State, contracts and operational boundaries remain
 explicit; managed Kafka/Spark and high availability are outside the delivery scope.
@@ -627,17 +627,19 @@ hourly JSON and separate latest-measurement JSON using static browser assets in
 interaction reads the published reports, leaving Spark refreshes as bounded
 operator commands.
 
-## Planned Single-Machine AWS Target
+## Single-Machine AWS Operation
 
 The [delivery plan](delivery-plan.md) records the 2026-12-11 deadline, approximately
 six maintainer hours per week, and EUR 20 total additional gross project budget.
 The [single-host Terraform configuration](aws-single-host.md) defines the
-Frankfurt EC2 host, network and first-boot package setup. The cloud runtime
-still needs integration verification. The
+Frankfurt EC2 host, network and first-boot package setup. The
+[December 8 integration](aws-integration-verification.md) verified real API
+ingestion, all five sinks, reboot, timer stop/start, fresh provisioning and
+restore before complete teardown. The
 [free AWS preflight](aws-preflight.md) records the initial checks and approval gate;
 no chargeable provisioning is authorized by the architecture description.
 
-The proposed deployment keeps Kafka, bounded sequential Spark queries and the
+The deployment keeps Kafka, bounded sequential Spark queries and the
 Hadoop Iceberg catalog on one Linux EC2 host. Local development/data collection
 continue between cloud sessions. Existing availableNow processing remains bounded;
 a scheduled product refresh must show its last update and data freshness.
@@ -647,11 +649,13 @@ durable paths across container restart and host reboot. The Compose broker now h
 an explicit persistent data mount and loopback binding. Existing brokers require
 the documented data-preserving migration before recreation. Access the local result
 view on the host through an SSH tunnel. Resource recreation and recovery of retained
-state are distinct acceptance checks. Termination and storage deletion need an
-explicit evidence-retention and cleanup decision.
+state are distinct checks; both passed on AWS. Fixed `/opt/project` paths were
+preserved across a verified sparse data export and fresh-machine restore.
+Termination and storage deletion followed explicit approval and checksum checks.
 
 The bounded joint product above can run on the same host after the streaming jobs.
-Scheduling, starting the loopback view server and runtime sizing remain deployment
-work. Regenerating the report picks up accepted source snapshots without introducing
-another stateful stream join. Cloud provisioning still requires a concrete cost
-calculation and explicit approval.
+The AWS check ran reports and a loopback view explicitly through SSH, with an
+observed minimum 5.46 GiB available memory on the small test workload. There is
+no unattended application scheduler or HA target. Regenerating the report picks
+up accepted snapshots without another stateful stream join. Any future paid
+provisioning requires a new concrete calculation and explicit approval.
