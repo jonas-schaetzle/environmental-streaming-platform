@@ -74,6 +74,12 @@ git merge --no-ff feature/weather-ingestion \
 GitHub Actions runs Ruff and Pytest on pushes to `dev` and `main` and on release
 pull requests targeting `main`.
 
+The Python-worker regression starts a real worker using the production interpreter
+configuration helper and a connector-free Spark session. A factory test checks
+default selection, explicit overrides and retained Kafka package configuration.
+Maven availability and actual Kafka/Iceberg loading belong to the separate local
+integration checks; an interpreter regression does not download those connectors.
+
 ## Data-Engineering Review Checklist
 
 Changes to ingestion, processing state, or storage must answer the following

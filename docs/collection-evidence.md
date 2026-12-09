@@ -1,5 +1,103 @@
 # Local Collection Evidence
 
+## Dense Historical Demo And Delivery Retry Check
+
+On 2026-12-03, a bounded historical capture improved the demo's data density.
+The three active PM2.5 sensors returned their latest observation at
+2026-11-23 07:00 UTC, so repeated latest polling could not produce a current
+series. The [OpenAQ measurement endpoint](https://docs.openaq.org/resources/measurements)
+returned 55 Munich, 45 Stuttgart and 52 Hamburg raw source observations for
+the requested November 21 00:00–November 23 07:00 UTC range. All three responses
+fit one page, had no source flags and reported one-hour source intervals.
+
+Raw responses and prepared canonical JSON Lines are retained under ignored
+`data/verification/december_source_mcdfbi2m/`. The captured sensor IDs are 6688,
+1300251 and 5078709. Conversion uses `build_canonical_events`, source parameter
+metadata and `period.datetimeTo.utc`, matching the latest-reading timestamp and
+value for the final captured reading. Null source coordinates remain null.
+These timestamps identify the end of the upstream one-hour reporting period.
+The platform buckets them by their reported timestamp; its hour label is not a
+claim that the source sampled throughout the following hour. Weather supplies
+context at the reported time, not evidence that it caused the pollution value.
+
+The existing Open-Meteo Forecast client fetched 320 preceding hours at the three
+configured locations. This uses the documented
+[past-hours option](https://open-meteo.com/en/docs), retains actual December 3
+receipt timestamps and exports only November 21 00:00–November 23 09:00 UTC
+for this replay: 1,026 events across six parameters. The original source and
+`forecast_best_match` dataset identity remain unchanged. No model values or gaps
+were invented, and no new timestamp was assigned during Kafka replay.
+
+The isolated replay uses the real publisher, parser, validation, canonical and
+quarantine sinks, hourly aggregation, Iceberg and product report builders.
+It also injects a local state-write failure **after a real Kafka delivery**.
+The next producer cycle republishes the same source observation. The source
+fetch in this failure drill is replaced by the saved capture; the drill itself
+does not make another HTTP request.
+
+| Check | Observed result |
+|---|---|
+| Canonical air transport history | 153 rows from 152 source observations |
+| Deliberately repeated first observation | Two records at distinct Kafka offsets 0 and 1 |
+| First finalized hour at that station | Count 1, unchanged source value |
+| Restart while the first hour remains open | Checkpoint/query IDs retained; the repeat still counts once |
+| Restart after draining input | All three air queries read zero new rows |
+| Attempt to write a changed count into the finalized first hour | Original row retained |
+| Weather canonical input | 1,026 real captured events |
+
+Every run creates two uniquely named topics and a separate warehouse/checkpoint
+tree; it does not delete topics or write the existing application warehouse.
+The checked run is `data/verification/measurement_retry_0pexwxzx/`, containing
+`report.json` and a dedicated `view/` directory. This is a local process/state
+failure check; EC2 reboot and cloud recovery remain open.
+
+The selected 24-hour report covers **2026-11-21 01:00–2026-11-22 01:00 UTC**.
+It has 22 timestamps shared by all three stations. Later genuine observations
+advance the event-time watermark; no synthetic future reading finalizes it.
+
+| Station | Finalized air hours | Complete weather hours | Paired hours |
+|---|---:|---:|---:|
+| Munich Stachus | 24/24 | 24/24 | 24/24 |
+| Stuttgart Bad Cannstatt | 23/24 | 24/24 | 23/24 |
+| Hamburg Sternschanze | 23/24 | 24/24 | 23/24 |
+
+Stuttgart lacks the November 22 00:00 timestamp bucket; Hamburg lacks November
+21 01:00. These gaps remain visible. At November 21 12:00 UTC the three PM2.5
+values are 13.23, 9.20 and 1.50 µg/m³, with model temperatures 5.9, 7.8 and 6.6 °C.
+The station profiles differ over this day. This short descriptive comparison
+supports neither a weather-effect estimate nor a representative city ranking.
+Latest-value cards correctly remain stale at the actual report generation time.
+
+Rebuild from the retained canonical files, with the local broker healthy:
+
+```bash
+python scripts/verify_measurement_retry.py \
+  --measurements-file data/verification/december_source_mcdfbi2m/measurements.jsonl \
+  --weather-file data/verification/december_source_mcdfbi2m/weather.jsonl \
+  --hours 24 --end-at 2026-11-22T01:00:00Z
+```
+
+The script requires saved real observations, with an initially open first hour
+and later source timestamps sufficient to finalize it. It verifies the first
+station/hour contains one distinct source observation. It is a bounded drill,
+not an arbitrary historical loader. Its two new topics remain retained.
+Source capture, API availability and archive retention are separate requirements;
+the ignored files are local evidence, not bundled sample data.
+
+To inspect the already verified result without another Kafka replay:
+
+```bash
+python -m http.server 8765 --bind 127.0.0.1 \
+  --directory data/verification/measurement_retry_0pexwxzx/view
+```
+
+The browser check verified the coverage, visible gaps, November 21 12:00
+comparison, full snapshot IDs and accepted weather Kafka lineage. The README
+screenshot comes directly from that view. No browser console errors appeared;
+the temporary server was stopped. The report pins air snapshot
+`7563248588737607836` and weather snapshot `8338103307177217413` in this isolated
+warehouse; they are not snapshots of the original application warehouse.
+
 ## Reconcile One Run
 
 The 2026-11-11 collection run polled all three configured locations twice per

@@ -2,7 +2,6 @@ import json
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
-from uuid import uuid4
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import (
@@ -104,7 +103,7 @@ def test_merge_iceberg_quarantine_batch_preserves_validation_error() -> None:
     )
 
 
-def test_merge_iceberg_hourly_aggregate_batch_updates_existing_window() -> None:
+def test_merge_iceberg_hourly_aggregate_batch_preserves_finalized_windows() -> None:
     spark = MagicMock(spec=SparkSession)
     merge_result = spark.sql.return_value
     aggregates = MagicMock(spec=DataFrame)
@@ -125,9 +124,7 @@ def test_merge_iceberg_hourly_aggregate_batch_updates_existing_window() -> None:
     assert "target.location_id = incoming.location_id" in merge_sql
     assert "target.parameter = incoming.parameter" in merge_sql
     assert "target.unit = incoming.unit" in merge_sql
-    assert "WHEN MATCHED THEN UPDATE SET" in merge_sql
-    assert "target.measurement_count = incoming.measurement_count" in merge_sql
-    assert "target.average_value = incoming.average_value" in merge_sql
+    assert "WHEN MATCHED" not in merge_sql
     assert "WHEN NOT MATCHED THEN INSERT" in merge_sql
     merge_result.collect.assert_called_once_with()
     spark.catalog.dropTempView.assert_called_once_with(
@@ -289,6 +286,7 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
         [
             StructField("source", StringType(), nullable=False),
             StructField("location_id", LongType(), nullable=False),
+            StructField("sensor_id", LongType(), nullable=False),
             StructField("parameter", StringType(), nullable=False),
             StructField("unit", StringType(), nullable=False),
             StructField("value", DoubleType(), nullable=False),
@@ -300,6 +298,7 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
             (
                 "openaq",
                 2669,
+                100,
                 "pm25",
                 "µg/m³",
                 10.0,
@@ -308,6 +307,7 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
             (
                 "openaq",
                 2669,
+                100,
                 "pm25",
                 "µg/m³",
                 14.0,
@@ -316,6 +316,7 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
             (
                 "openaq",
                 2936,
+                100,
                 "pm25",
                 "µg/m³",
                 8.0,
@@ -324,6 +325,7 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
             (
                 "another-source",
                 2669,
+                100,
                 "pm25",
                 "µg/m³",
                 100.0,
@@ -356,18 +358,54 @@ def test_aggregate_measurements_calculates_hourly_location_statistics(
     assert rows[("another-source", 2669)]["average_value"] == 100.0
 
 
-def test_event_time_watermark_finalizes_windows_and_drops_late_events(
+def test_hourly_statistics_distinguish_sensors_times_values_and_dimensions(
+    spark: SparkSession,
+) -> None:
+    first = ("openaq", 2669, 1, "pm25", "µg/m³", 10.0, datetime(2026, 12, 3, 10))
+    events = [
+        first,
+        first,  # Another Kafka delivery of the same normalized observation.
+        (*first[:2], 2, *first[3:]),  # Same value/time at another sensor counts.
+        (*first[:5], 20.0, datetime(2026, 12, 3, 10, 30)),
+        (*first[:5], 11.0, first[6]),  # Conflicting values remain distinct.
+        (*first[:6], datetime(2026, 12, 3, 10, 45)),
+        ("other", *first[1:]),
+        (first[0], 2936, *first[2:]),
+        (*first[:3], "pm10", *first[4:]),
+        (*first[:4], "ppm", *first[5:]),
+    ]
+    frame = spark.createDataFrame(
+        events,
+        "source string, location_id long, sensor_id long, parameter string, "
+        "unit string, value double, measured_at_utc timestamp",
+    )
+    rows = aggregate_measurements(frame).collect()
+    assert len(rows) == 5
+    primary = next(
+        row
+        for row in rows
+        if (row.source, row.location_id, row.parameter, row.unit)
+        == ("openaq", 2669, "pm25", "µg/m³")
+    )
+    assert primary.measurement_count == 5
+    assert primary.average_value == 12.2
+    assert primary.minimum_value == 10.0
+    assert primary.maximum_value == 20.0
+
+
+def test_hourly_deduplication_survives_restart_and_preserves_watermark_behavior(
     spark: SparkSession,
     tmp_path: Path,
 ) -> None:
     input_path = tmp_path / "input"
     checkpoint_path = tmp_path / "checkpoint"
     input_path.mkdir()
-    query_name = f"hourly_aggregates_{uuid4().hex}"
+    output_path = tmp_path / "output"
     schema = StructType(
         [
             StructField("source", StringType(), nullable=False),
             StructField("location_id", LongType(), nullable=False),
+            StructField("sensor_id", LongType(), nullable=False),
             StructField("parameter", StringType(), nullable=False),
             StructField("unit", StringType(), nullable=False),
             StructField("value", DoubleType(), nullable=False),
@@ -383,13 +421,17 @@ def test_event_time_watermark_finalizes_windows_and_drops_late_events(
         measurements,
         watermark_delay="2 hours",
     )
-    query = (
-        aggregates.writeStream.format("memory")
-        .queryName(query_name)
-        .outputMode("append")
-        .option("checkpointLocation", str(checkpoint_path))
-        .start()
-    )
+
+    def start_query():
+        return (
+            aggregates.writeStream.format("parquet")
+            .outputMode("append")
+            .option("path", str(output_path))
+            .option("checkpointLocation", str(checkpoint_path))
+            .start()
+        )
+
+    query = start_query()
 
     def write_batch(file_name: str, events: list[dict[str, object]]) -> None:
         content = "\n".join(json.dumps(event) for event in events) + "\n"
@@ -404,6 +446,7 @@ def test_event_time_watermark_finalizes_windows_and_drops_late_events(
         return {
             "source": "openaq",
             "location_id": location_id,
+            "sensor_id": 100,
             "parameter": "pm25",
             "unit": "ug/m3",
             "value": value,
@@ -415,8 +458,19 @@ def test_event_time_watermark_finalizes_windows_and_drops_late_events(
             "batch-1.jsonl",
             [
                 measurement_event(2669, 10.0, "2026-09-21T10:10:00Z"),
+                measurement_event(2669, 10.0, "2026-09-21T10:10:00Z"),
                 measurement_event(2669, 20.0, "2026-09-21T10:40:00Z"),
             ],
+        )
+        first_query_id = query.id
+        first_run_id = query.runId
+        query.stop()
+        query = start_query()
+        assert query.id == first_query_id
+        assert query.runId != first_run_id
+        write_batch(
+            "batch-1-republished.jsonl",
+            [measurement_event(2669, 10.0, "2026-09-21T10:10:00Z")],
         )
         write_batch(
             "batch-2.jsonl",
@@ -427,7 +481,7 @@ def test_event_time_watermark_finalizes_windows_and_drops_late_events(
             [measurement_event(3071, 12.0, "2026-09-21T14:05:00Z")],
         )
 
-        finalized_rows = spark.table(query_name).collect()
+        finalized_rows = spark.read.parquet(str(output_path)).collect()
         assert len(finalized_rows) == 1
         assert finalized_rows[0]["source"] == "openaq"
         assert finalized_rows[0]["location_id"] == 2669
@@ -439,7 +493,7 @@ def test_event_time_watermark_finalizes_windows_and_drops_late_events(
             [measurement_event(2669, 30.0, "2026-09-21T10:30:00Z")],
         )
 
-        rows_after_late_event = spark.table(query_name).collect()
+        rows_after_late_event = spark.read.parquet(str(output_path)).collect()
         assert len(rows_after_late_event) == 1
         assert rows_after_late_event[0]["measurement_count"] == 2
         assert rows_after_late_event[0]["average_value"] == 15.0

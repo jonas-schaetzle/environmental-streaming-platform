@@ -1,4 +1,36 @@
-# Local Demo Rehearsal
+# Demo Rehearsal
+
+## Current December Presentation
+
+Use the [dense historical demo](collection-evidence.md#dense-historical-demo-and-delivery-retry-check)
+for the time-series presentation. Its 24-hour window contains 24/23/23 paired
+station-hours, with two real source gaps and stale latest-value cards. Serve its
+dedicated `view/` directory using the linked command.
+
+1. Explain the question: compare selected station observations with model context
+   while showing which hours are actually available.
+2. Select November 21 12:00 UTC: PM2.5 is 13.23, 9.20 and 1.50 µg/m³. Trace a
+   weather value to its Kafka identity and the two exact report snapshots.
+3. Show Stuttgart's missing final hour and Hamburg's missing first hour. Explain
+   source timestamp buckets and the upstream one-hour periods; do not describe
+   the plot as an official time-weighted exposure series or causal analysis.
+4. Explain the delivery failure: 152 source observations produce 153 canonical
+   deliveries, while the deliberately repeated observation counts once in its
+   finalized hour. Show `report.json` for checkpoint continuation.
+5. State the operating boundary: local processing and the
+   [December 8 AWS lifecycle](aws-integration-verification.md) are verified for
+   the bounded workload. Both cloud deployments are deleted after export.
+   Latest OpenAQ values were stale, and this plot remains historical.
+
+The same historical window was rebuilt through Kafka/Spark/Iceberg on EC2 and
+checked in the browser over SSH on December 8. Its cloud snapshots are
+`3762579801526973158` (air) and `7504445134399149260` (weather).
+
+![AWS-generated historical station comparison](assets/aws-historical-comparison.jpg)
+
+The November rehearsal below remains dated historical evidence.
+
+## November Baseline
 
 The local November rehearsal was completed on 2026-12-01 using application
 revision `0b7455e`. No application behavior changed for this check. Ruff, all
@@ -51,7 +83,6 @@ temporary loopback server was stopped after verification.
 summary alongside report logs and artifacts. The warehouse's sparse history
 remains visible; the rehearsal does not demonstrate continuous dense collection.
 
-This establishes a local application/demo baseline. The
-[live Terraform review](aws-plan-review.md) is prepared, while billing confirmation
-and cost approval remain open. Real cloud ingestion, EC2 startup permissions,
-host reboot, timer behavior and authorized teardown still require AWS acceptance.
+This November check established the local baseline. The later
+[AWS integration evidence](aws-integration-verification.md) supersedes its open
+cloud checks. Invoice reconciliation remains separate from technical acceptance.

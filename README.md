@@ -7,34 +7,40 @@ Open-Meteo model weather for Munich, Stuttgart, and Hamburg. It processes both
 feeds through Kafka and Spark Structured Streaming into Apache Iceberg, then
 publishes hourly comparisons and data-quality alerts.
 
+The product answers two practical questions: how do selected stations differ over
+time, and which readings are reliable enough to compare? Coverage, freshness and
+source lineage accompany the values.
+
+![Real PM2.5 and model-temperature series for three stations](docs/assets/historical-comparison.jpg)
+
+The historical 24-hour demo has **24 / 23 / 23 paired air-quality and weather
+hours** for Munich, Stuttgart and Hamburg. At the November 21, 12:00 UTC source
+timestamp, the PM2.5 readings are 13.23, 9.20 and 1.50 µg/m³. Gaps remain visible.
+This compares selected stations and model context; it does not establish a
+weather effect or citywide exposure. See the [checked demo and local replay](docs/collection-evidence.md#dense-historical-demo-and-delivery-retry-check).
+
+Operation uses bounded Spark runs and an explicit report refresh. The
+[AWS integration and recovery check](docs/aws-integration-verification.md) passed
+real API ingestion, host reboot, stop/start and recovery on fresh infrastructure.
+Both deployments were removed after verified local exports; no public demo stays
+online. OpenAQ latest values were stale during the check and remain labeled so.
+
 ## Portfolio Walkthrough
 
 Use the [technical interview walkthrough](docs/interview-walkthrough.md) for three
 worked cases covering late data, corrections and data-quality diagnosis.
 
-1. Open the [result view](#environmental-result-view), select a UTC hour and
-   compare the stations. Coverage counts and chart gaps show where the inputs
-   are sparse.
+1. Open the [checked historical view](docs/collection-evidence.md#dense-historical-demo-and-delivery-retry-check),
+   select a UTC hour and compare the stations. Coverage counts and chart gaps
+   show where the inputs are sparse. Use the [regular refresh commands](#environmental-result-view)
+   separately for the latest available data.
 2. Expand **Trace this hour** to find the accepted weather record's Kafka topic,
    partition and offset. Download the displayed report with both Iceberg snapshot
    IDs for [reproduction](docs/hourly-environmental-insights.md#snapshots-corrections-and-reproduction).
-3. Review the [event-time verification](docs/event-time-verification.md),
-   [Kafka restart evidence](docs/local-kafka.md#verification-evidence),
-   [weather correction checks](docs/weather-correction-verification.md),
-   and [alert evidence](docs/data-quality-alerts.md#local-verification).
-   The [collection evidence](docs/collection-evidence.md) reconciles one run
-   from Kafka to Iceberg and gives a reproducible window for the station comparison.
-   The [AWS runbook](docs/aws-single-host.md) records the single-host deployment
-   plan and its remaining acceptance checks. The
-   [local Linux probe](docs/linux-bootstrap-verification.md) records installed
-   bootstrap versions and the Spark/Iceberg compatibility result. The
-   [runtime-sizing check](docs/runtime-sizing.md) measures the bounded real pipeline
-   and product jobs against the single-host candidate. The
-   [Linux restart check](docs/linux-restart-verification.md) verifies retained data
-   and checkpoints with no new input and with a pending weather replay.
-   The [local demo rehearsal](docs/demo-rehearsal.md) gives the checked presentation
-   sequence; the [live plan review](docs/aws-plan-review.md) records the proposed
-   AWS resources and the remaining billing/approval gate.
+3. Use the [demo rehearsal](docs/demo-rehearsal.md) for a short presentation,
+   and the [architecture](docs/architecture.md) for contracts, replay behavior
+   and evidence links. The [AWS runbook](docs/aws-single-host.md) records the
+   deployment procedure, state-preserving recovery and teardown.
 
 ## Project Documentation
 
@@ -44,6 +50,7 @@ worked cases covering late data, corrections and data-quality diagnosis.
 - [Delivery Plan Through 11 December 2026](docs/delivery-plan.md)
 - [Free AWS Preflight And Cost Planning](docs/aws-preflight.md)
 - [AWS Single-Host Deployment](docs/aws-single-host.md)
+- [AWS Integration And Recovery Evidence](docs/aws-integration-verification.md)
 - [Local Kafka Storage And Restart](docs/local-kafka.md)
 - [Curated Source Coverage And Station History](docs/data-sources.md)
 - [Hourly Air-Quality And Weather Insights](docs/hourly-environmental-insights.md)
@@ -100,13 +107,13 @@ changes remain immediately available in the virtual environment.
 - bounded retry with exponential backoff for temporary OpenAQ failures
 - per-location failure isolation during multi-location polling
 - canonical environmental measurement contract
-- duplicate suppression across producer restarts
+- producer duplicate suppression with explicit at-least-once delivery limits
 - cached sensor metadata during continuous polling
 - Kafka delivery verification and sensor-based partition keys
 - Spark Structured Streaming with checkpointed Kafka offsets
 - canonical, quarantine, and hourly aggregate Apache Iceberg tables
 - idempotent Iceberg event writes keyed by Kafka topic, partition, and offset
-- replay-safe aggregate upserts keyed by window and measurement dimensions
+- retry-deduplicated statistics and immutable finalized hourly windows
 - read-only Iceberg maintenance reporting with explicit compaction and snapshot
   expiration actions
 - hourly event-time aggregates with a two-hour late-data watermark
@@ -182,9 +189,12 @@ healthy, create both the measurement topic above and the
 python scripts/collect_local.py --cycles 8 --interval-seconds 900
 ```
 
-The runner polls both sources in each cycle and then drains the measurement and
-weather topics into Iceberg. It uses the existing producer state and Spark
-checkpoints. The default is one cycle. Weather requests overlap the previous six
+The runner polls both sources and drains the measurement and weather topics into
+Iceberg **in every cycle**, before waiting for the next poll. It uses the existing
+producer state and the versioned Spark checkpoints. The default is one cycle.
+The interval is a fixed delay after processing, not a latency guarantee. Report
+refresh remains a separate command, and hourly results wait for the event-time
+watermark. Weather requests overlap the previous six
 hours by default, with `--weather-past-hours` available to change the overlap.
 OpenAQ polls the latest readings, so run multiple cycles over the period you want
 to observe.
@@ -197,6 +207,13 @@ stdout and stderr under ignored `data/collection/`. A producer failure leaves th
 other source and the Spark drain available. The runner exits with a nonzero status
 if any step fails. Refresh the [result view](#environmental-result-view) after
 the run to see the current coverage.
+
+The distinct-observation hourly query uses the new
+`data/checkpoints/iceberg_hourly_measurement_aggregates_distinct_v2` checkpoint.
+Keep the previous checkpoint and warehouse. Existing finalized hours are preserved;
+this upgrade does not repair historical counts. Read the
+[delivery and migration semantics](docs/architecture.md#measurement-retries-and-hourly-upgrade)
+before the first run against an existing installation.
 
 ## Running The Pipeline
 
@@ -669,10 +686,11 @@ provide city-level context rather than weather measured at the OpenAQ stations.
 
 ## Roadmap
 
-Phases 0-2 are complete. Weather ingestion, correction-aware polling, separate
-Iceberg sinks, weather auditing and a joint hourly air-quality/weather report are
-implemented. Next are broader real-path restart/coverage verification, a small
-time-series and comparison view, and data-quality alerts.
+The environmental product, result view and data-quality alerts are implemented.
+AWS integration, host lifecycle and fresh-machine recovery passed on December 8.
+The [cloud evidence](docs/aws-integration-verification.md) records bounded workload
+limits, stale source values and complete teardown. Final release and delayed-billing
+reconciliation remain completion tasks.
 
 Completion is scheduled for **11 December 2026**, with about six maintainer hours
 per week. AWS is required for a reproducible single-machine deployment and bounded
@@ -683,5 +701,6 @@ approval before creation. There is no permanent cloud operation or HA target.
 
 See the [Roadmap](docs/roadmap.md), [delivery plan](docs/delivery-plan.md), and
 [free AWS preflight](docs/aws-preflight.md) for milestones, acceptance evidence,
-remaining account checks, and cost assumptions. No AWS deployment is implemented
-or authorized by this documentation.
+dated account checks and cost assumptions. The approved December 8 session is
+complete and its resources are deleted. Any new paid session needs a refreshed
+quote and explicit approval; this documentation grants no ongoing cloud authority.

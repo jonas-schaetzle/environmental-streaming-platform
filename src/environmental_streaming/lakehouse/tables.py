@@ -27,7 +27,7 @@ ICEBERG_QUARANTINE_CHECKPOINT_PATH = (
 )
 ICEBERG_HOURLY_AGGREGATE_BATCH_VIEW = "iceberg_hourly_measurement_aggregate_batch"
 ICEBERG_HOURLY_AGGREGATE_CHECKPOINT_PATH = (
-    "data/checkpoints/iceberg_hourly_measurement_aggregates"
+    "data/checkpoints/iceberg_hourly_measurement_aggregates_distinct_v2"
 )
 
 CANONICAL_MEASUREMENT_COLUMNS = (
@@ -100,13 +100,6 @@ HOURLY_AGGREGATE_IDENTITY_COLUMNS = (
     "location_id",
     "parameter",
     "unit",
-)
-HOURLY_AGGREGATE_UPDATE_COLUMNS = (
-    "measurement_count",
-    "average_value",
-    "minimum_value",
-    "maximum_value",
-    "latest_measured_at_utc",
 )
 
 

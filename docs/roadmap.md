@@ -29,8 +29,8 @@ criteria. The first package is the [free AWS preflight](aws-preflight.md).
 | Phase 0 | Stable real-data foundation | Complete |
 | Phase 1 | Resilient multi-location ingestion | Complete |
 | Phase 2 | Event-time analytics and Iceberg lakehouse | Complete |
-| Phase 3 | Environmental insights and alerts | In progress |
-| Phase 4 | Observable cloud operation | Planned |
+| Phase 3 | Environmental insights and alerts | Complete for the bounded delivery scope |
+| Phase 4 | Observable cloud operation | AWS verification complete; final release and billing reconciliation pending |
 
 ## Phase 0 - Foundation
 
@@ -59,7 +59,7 @@ Delivered:
 - one-hour event-time windows with a two-hour late-data watermark
 - canonical, quarantine, and hourly aggregate Iceberg tables
 - idempotent measurement writes based on Kafka identity
-- replay-safe aggregate upserts based on the window business key
+- replay-safe finalized hours based on the window business key
 - read-only table and backfill auditing
 - explicit data-file compaction and snapshot-expiration workflows
 - a package structure that separates ingestion, processing, lakehouse, products,
@@ -109,9 +109,15 @@ Already delivered:
   station coverage, accepted weather lineage and snapshot-based reproduction
 - a [local result view](environmental-result-view.md) with station coverage,
   latest measurements, UTC time series and a comparison for a shared hour
+- distinct-observation hourly statistics with a versioned checkpoint and immutable
+  finalized hours; the [December retry drill](collection-evidence.md#dense-historical-demo-and-delivery-retry-check)
+  follows a real Kafka redelivery after producer-state persistence fails
+- a historical 24-hour comparison with 24/23/23 paired station-hours, preserving
+  actual source gaps and separating stale latest values from historical analysis
 
-Remaining outcomes include the free AWS account and billing preflight and
-broader local restart and coverage evidence for the implemented source paths.
+The scoped free account preflight and real local/cloud checks are complete.
+Invoice reconciliation remains unverified; continuous fresh source coverage
+is not established by these bounded checks.
 
 ### Weather Verification
 
@@ -123,15 +129,17 @@ tests are implemented. Raw source checks, event exports, and explicit Kafka
 replay, direct live ingestion, stateful polling, and separate canonical/quarantine
 weather Iceberg sinks are available.
 
-The implementation is available; operational verification still needs broader
-repeatable evidence before weather ingestion is considered fully accepted.
+The implementation and bounded verification are available. Correction, invalid
+lineage, polling-gap, reboot and fresh-machine recovery evidence are linked
+below. This does not promise complete source coverage during continuous operation.
 
 The [local Kafka verification](local-kafka.md#verification-evidence) records the
 2026-11-03 real multi-location ingestion, preserved broker state across migration,
 restart and recreation, and unchanged Iceberg snapshots on a second Spark run.
 The host-dependent audit/insight timestamp issue is addressed by the
-[UTC report boundary](architecture.md#report-timestamp-boundary). Source freshness
-gaps, correction replay and polling-gap catch-up still need broader real-path evidence.
+[UTC report boundary](architecture.md#report-timestamp-boundary). The later checks
+below cover corrections and a bounded polling gap; continuous fresh source
+coverage remains a limitation.
 
 The [source coverage review](data-sources.md) replaces the stale Hamburg Hafen
 default with Sternschanze while preserving both identities and historical context.
@@ -147,12 +155,13 @@ Kafka record and checks the preserved payload.
 The [polling-gap verification](polling-gap-verification.md) recovered six missing
 weather hours per location through the existing producer, Kafka and Spark.
 
-Remaining verification:
+Verification status and remaining source limitations:
 
-1. Verify host reboot and the deployed Linux/AWS runtime. The local weather
-   catch-up check covers a simulated gap inside the six-hour overlap. The OpenAQ
-   latest-reading poll requires a separate historical retrieval mechanism to
-   recover observations missed between polls.
+1. Host reboot and the deployed Linux/AWS runtime passed the
+   [December 8 acceptance](aws-integration-verification.md), including five
+   checkpoints on a fresh machine. The weather catch-up check covers a simulated
+   gap inside the six-hour overlap. OpenAQ latest polling still needs a separate
+   historical retrieval mechanism for observations missed between polls.
 
 Weather verification is complete when real values for the configured locations
 reach Iceberg, unchanged or replayed data creates no duplicate business keys,
@@ -169,20 +178,27 @@ actionable alerts with traceable evidence.
 
 ## Phase 4 - Operations And Cloud
 
-Required completion outcomes:
+The [December 8 AWS acceptance](aws-integration-verification.md) supersedes
+the pending cloud checks in the dated local checks below. Both deployments
+were removed after verified export; no permanent endpoint remains. Final
+release and invoice reconciliation are still open.
 
-- [Single-host Terraform and bootstrap](aws-single-host.md) prepared and tested
-  with a mock AWS provider; the [live plan review](aws-plan-review.md) now records
-  11 creates, no updates/deletes; billing, approval and cloud verification remain
+Delivered operational evidence:
+
+- [Single-host Terraform and bootstrap](aws-single-host.md) validated with a mock
+  provider and two approved AWS deployments of 11 resources each; both were
+  deleted after verified local data exports
 - [Local Ubuntu AMD64 bootstrap probe](linux-bootstrap-verification.md) passed
   real package installation, offline systemd unit checks and Spark/Iceberg
-  compatibility; active services and host lifecycle remain unverified
+  compatibility; cloud-init, active services and host lifecycle also passed on AWS
 - [Bounded Linux resource measurement](runtime-sizing.md) completed both live
   source paths and all product reports with Kafka alive: 2.09 GiB cgroup peak
-  under a 6 GiB limit, with no OOM; on-host sizing confirmation remains
+  under a 6 GiB limit, with no OOM; AWS retained at least 5.46 GiB available host
+  memory during the small live workload, without establishing load capacity
 - [Linux process restart verification](linux-restart-verification.md) preserved
   all five query checkpoints and table contents, including one weather replay
-  retained across a broker restart; host reboot remains unverified
+  retained across a broker restart; AWS reboot, timer stop/start and fresh-host
+  recovery also preserved the five current query IDs and logical table contents
 - durable Kafka data, producer state, Iceberg warehouse, and separate checkpoints
   across process/container restart and reboot
 - bounded real API-to-Iceberg runs, restart/replay evidence, and repeatable deployment

@@ -7,7 +7,7 @@ restartable, auditable analytical data products. The current production path use
 OpenAQ as its source, Kafka as the event backbone, Spark Structured Streaming for
 validation and event-time processing, and Apache Iceberg for analytical storage.
 
-The platform is local-first today. The planned AWS target is one machine running
+The platform is local-first today. The verified AWS target is one machine running
 the existing Kafka, local-mode Spark and Iceberg stack for bounded integration
 and demonstration sessions. State, contracts and operational boundaries remain
 explicit; managed Kafka/Spark and high availability are outside the delivery scope.
@@ -94,9 +94,10 @@ quarantine records and connects every stored row to its transport origin.
 | `local.lake.quarantine_measurements` | Invalid observations with a validation reason | Kafka topic, partition, and offset | Day of `kafka_timestamp` |
 | `local.lake.hourly_measurement_aggregates` | Finalized hourly statistics | Window, source, location, parameter, and unit | Day of `window_start` |
 
-The canonical and quarantine tables use append-only merge behavior: a known Kafka
-identity is not inserted again. The aggregate table updates a known business key
-with recalculated count, average, minimum, maximum, and latest observation time.
+All three measurement tables use insert-only merge behavior: a known identity is
+not inserted again or updated. Finalized hourly windows are immutable. Canonical
+and quarantine identities are transport identities; the hourly query separately
+suppresses identical observations before calculating counts and means.
 
 All tables use Iceberg format version 2 with Parquet data files. The local Hadoop
 catalog is named `local`, and its warehouse is stored under `data/warehouse`.
@@ -122,6 +123,43 @@ catalog is named `local`, and its warehouse is stored under `data/warehouse`.
 
 This design does not rely on a broad exactly-once claim. It combines checkpointed
 source progress with deterministic identities and idempotent sink operations.
+
+### Measurement Retries And Hourly Upgrade
+
+OpenAQ Kafka delivery and the local producer-state write are separate operations.
+A crash, partial delivery or persistence failure can republish an observation at
+a new Kafka offset. Both deliveries remain in the canonical transport history;
+its row count is not a count of distinct source observations.
+
+Within each hourly source/location/parameter/normalized-unit group, the query
+collects distinct `(sensor_id, measured_at_utc, value)` combinations. Counts and
+means use that set. Equal values from different sensors or times remain distinct;
+different values for the same sensor/time also remain distinct. OpenAQ revisions
+are not resolved without a reliable revision-order contract. The producer's
+timestamp filter can still suppress a changed value at an unchanged timestamp.
+This is retry suppression, not a complete source-revision policy.
+
+The set belongs to the existing one-hour aggregation and expires under its
+two-hour watermark. There is no second stateful operator or unbounded lifetime
+deduplication index, but memory grows with distinct observations in open windows.
+Very late deliveries can enter canonical history without reopening a finalized
+hour. A globally advancing watermark is not a per-station completeness guarantee.
+
+The aggregation state schema changed on 2026-12-03. Do not reuse the previous
+`data/checkpoints/iceberg_hourly_measurement_aggregates` checkpoint. The new
+default is `data/checkpoints/iceberg_hourly_measurement_aggregates_distinct_v2`.
+No payload, table schema, canonical/quarantine checkpoint or stored row is migrated.
+Old checkpoints and lake data remain retained. Do not run old and new writers
+concurrently.
+
+The new checkpoint initially reads the Kafka input still retained. Insert-only
+hourly merges preserve previously finalized rows, including their legacy counts.
+Newly finalized hours use distinct counts. This does not reconstruct expired
+Kafka history or correct old duplicate-weighted results. A rebuild requires a
+separate reviewed migration with complete source inputs; never clear checkpoints
+or overwrite archived hours to make the upgrade run. Use an isolated warehouse
+for controlled verification or a uniformly new demonstration dataset. Historical
+snapshot-pinned reports keep their original interpretation.
 
 Changing a payload schema, normalization rule, merge identity, event-time window,
 watermark, grouping key, or checkpoint path requires an explicit compatibility and
@@ -589,17 +627,19 @@ hourly JSON and separate latest-measurement JSON using static browser assets in
 interaction reads the published reports, leaving Spark refreshes as bounded
 operator commands.
 
-## Planned Single-Machine AWS Target
+## Single-Machine AWS Operation
 
 The [delivery plan](delivery-plan.md) records the 2026-12-11 deadline, approximately
 six maintainer hours per week, and EUR 20 total additional gross project budget.
 The [single-host Terraform configuration](aws-single-host.md) defines the
-Frankfurt EC2 host, network and first-boot package setup. The cloud runtime
-still needs integration verification. The
+Frankfurt EC2 host, network and first-boot package setup. The
+[December 8 integration](aws-integration-verification.md) verified real API
+ingestion, all five sinks, reboot, timer stop/start, fresh provisioning and
+restore before complete teardown. The
 [free AWS preflight](aws-preflight.md) records the initial checks and approval gate;
 no chargeable provisioning is authorized by the architecture description.
 
-The proposed deployment keeps Kafka, bounded sequential Spark queries and the
+The deployment keeps Kafka, bounded sequential Spark queries and the
 Hadoop Iceberg catalog on one Linux EC2 host. Local development/data collection
 continue between cloud sessions. Existing availableNow processing remains bounded;
 a scheduled product refresh must show its last update and data freshness.
@@ -609,11 +649,13 @@ durable paths across container restart and host reboot. The Compose broker now h
 an explicit persistent data mount and loopback binding. Existing brokers require
 the documented data-preserving migration before recreation. Access the local result
 view on the host through an SSH tunnel. Resource recreation and recovery of retained
-state are distinct acceptance checks. Termination and storage deletion need an
-explicit evidence-retention and cleanup decision.
+state are distinct checks; both passed on AWS. Fixed `/opt/project` paths were
+preserved across a verified sparse data export and fresh-machine restore.
+Termination and storage deletion followed explicit approval and checksum checks.
 
 The bounded joint product above can run on the same host after the streaming jobs.
-Scheduling, starting the loopback view server and runtime sizing remain deployment
-work. Regenerating the report picks up accepted source snapshots without introducing
-another stateful stream join. Cloud provisioning still requires a concrete cost
-calculation and explicit approval.
+The AWS check ran reports and a loopback view explicitly through SSH, with an
+observed minimum 5.46 GiB available memory on the small test workload. There is
+no unattended application scheduler or HA target. Regenerating the report picks
+up accepted snapshots without another stateful stream join. Any future paid
+provisioning requires a new concrete calculation and explicit approval.
