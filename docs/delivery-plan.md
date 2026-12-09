@@ -128,7 +128,19 @@ for alignment rather than silently dropping a required outcome.
   the approved plan. Review delayed billing through completion; no permanent cloud
   endpoint is required after the demonstration.
 
-## Working Package And Next Decision
+## December 8 Acceptance Update
+
+The [AWS integration and recovery evidence](aws-integration-verification.md)
+records successful Terraform provisioning, both real APIs through Kafka/Spark/
+Iceberg, all five checkpoints across reboot and stop/start, a historical browser
+demo, verified exports and restore to a fresh host. Both sets of 11 project
+resources were destroyed after export verification. Source staleness and gaps
+remain explicit limitations. Technical cloud acceptance is complete; final release
+and delayed-billing reconciliation remain.
+
+The original working-package narrative below is retained as historical context.
+
+## Original Working Package And Next Decision
 
 The documentation package was prepared on the explicitly authorized branch
 `chore/aws-preflight-plan`, created from verified current dev. Integration actions
@@ -143,5 +155,6 @@ and a comparison for a shared hour. The [alert report](data-quality-alerts.md)
 provides evidence for stale, missing and quarantined data. The local persistence
 package establishes broker restart evidence and safe Kafka storage. See
 [Local Kafka](local-kafka.md).
-Broader source coverage and host-reboot evidence remain required. AWS billing/credit
-confirmation can proceed separately and does not block cost-free local development.
+The original open host-reboot/recovery checks are superseded by the December 8
+acceptance evidence above. Broader continuous collection, OpenAQ gap retrieval
+and account invoice reconciliation are not claimed by the bounded check.

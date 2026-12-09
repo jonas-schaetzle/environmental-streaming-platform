@@ -1,5 +1,12 @@
 # Free AWS Preflight
 
+The preflight below preserves dated read-only evidence. On December 8 the
+maintainer approved a refreshed bounded session after reporting negligible
+prior charges. [AWS integration and recovery](aws-integration-verification.md)
+now records completed provisioning, lifecycle checks, verified exports and
+complete project teardown. Credits remain uncounted, and delayed billing has
+not been independently reconciled. This does not grant further paid sessions.
+
 Prepared on 2026-11-03. Preparation does not authorize deployment.
 See the [delivery plan](delivery-plan.md) for the deadline, scope and the
 EUR 20 total gross constraint.
